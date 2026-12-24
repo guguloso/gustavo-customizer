@@ -1,0 +1,12 @@
+{
+ "versao": "4.7.0",
+ "sha256": "f596a889288a25b0d0166adddc447682b9c1e977752be1647a4e66306841b679",
+ "tamanho": 5187072,
+ "novidades": [
+  "Instalador próprio, sem precisar de administrador",
+  "Avisa quando sair versão nova",
+  "Oficina da Steam com um clique",
+  "Alt+Tab com prévia de cada janela",
+  "Papel de parede mais liso"
+ ]
+}

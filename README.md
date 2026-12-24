@@ -4,7 +4,7 @@ O Windows com cara de Mac: barra no topo, dock, Dynamic Island, Alt+Tab com pré
 
 ## Baixar
 
-**[Baixar o instalador](https://github.com/guguloso/gustavo-customizer/releases/latest/download/GustavoCustomizer-Setup.exe)** (Windows 10 ou 11, 64 bits)
+**[Baixar o instalador](https://github.com/guguloso/gustavo-customizer/raw/main/baixar/GustavoCustomizer-Setup.exe)** (Windows 10 ou 11, 64 bits)
 
 1. Abra o `GustavoCustomizer-Setup.exe` e clique em **Instalar**. Não precisa de administrador.
 2. O Windows pode mostrar "O Windows protegeu o computador", porque o programa ainda não tem assinatura paga. Se você confia em quem te mandou, clique em **Mais informações > Executar assim mesmo**.
