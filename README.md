@@ -74,10 +74,6 @@ O programa sai em `target/x86_64-pc-windows-gnu/release/GustavoCustomizer.exe`. 
 
 </details>
 
-## Feito por
-
-[guguloso](https://github.com/guguloso) e [Claude](https://claude.com), da Anthropic.
-
 ## Licença
 
 [MIT](LICENSE). Ícones [Phosphor](https://phosphoricons.com) (MIT), logotipos Font Awesome Free (CC BY 4.0), fonte [Inter](https://rsms.me/inter) (OFL 1.1) e temas de ícones adaptados do [SQL OS](https://github.com/trippinginmylaces/SQL-OS) (MIT). A ideia da ilha veio de [dynamic-island-for-windows](https://github.com/rajsriv/dynamic-island-for-windows).
