@@ -1,0 +1,237 @@
+//! Fica quieto em segundo plano: teclas de atalho, troca automatica e as regras para os papeis do Wallpaper Engine.
+use crate::regras::{self, Ac, Vigia};
+use crate::{acoes, papel, reg};
+use serde_json::{json, Value};
+use std::sync::atomic::{AtomicBool, AtomicI32, Ordering::Relaxed};
+use std::time::Instant;
+use windows::core::w;
+use windows::Win32::Foundation::*;
+use windows::Win32::System::{Com::*, LibraryLoader::GetModuleHandleW, Threading::*};
+use windows::Win32::UI::{HiDpi::*, Input::KeyboardAndMouse::*, WindowsAndMessaging::*};
+
+/// chave, nome, explicacao, modificadores e tecla de fabrica (1 Alt, 2 Ctrl, 4 Shift, 8 Windows; 0 sem tecla)
+pub type Tecla = (&'static str, &'static str, &'static str, u32, u32);
+pub const TECLAS: &[Tecla] = &[
+    // papel de parede (0 a 5)
+    ("leque", "Escolher no leque", "Mostra os papéis no meio da tela", 3, 0x57),
+    ("prox", "Próximo papel de parede", "Troca na hora, sem abrir nada", 3, 0x27),
+    ("ant", "Papel de parede anterior", "", 3, 0x25),
+    ("sorte", "Um papel qualquer", "Sorteia entre os da lista", 3, 0x52),
+    ("pausa", "Pausar ou continuar o papel", "Congela o papel de parede animado", 3, 0x50),
+    ("mudo", "Som do papel de parede", "Só para papéis de parede com som", 3, 0x4d),
+    // captura (6 a 11)
+    ("print", "Print de uma área", "Escolhe um pedaço ou uma janela, com lápis e borrão", 0, 0x2c),
+    ("print_tela", "Print da tela toda", "Copia e salva na hora", 2, 0x2c),
+    ("print_janela", "Print da janela atual", "Só a janela da frente", 4, 0x2c),
+    ("gravar", "Gravar a tela", "Aperte de novo para parar", 3, 0x47),
+    ("gravar_area", "Gravar uma área", "Aperte de novo para parar", 7, 0x47),
+    ("cor", "Conta-gotas", "Copia a cor de qualquer ponto da tela", 3, 0x43),
+    // terminal (12 a 14)
+    ("terminal", "Terminal suspenso", "Desce do topo da tela e some com a mesma tecla", 3, 0x54),
+    ("terminal_novo", "Abrir o terminal", "", 0, 0),
+    ("terminal_adm", "Terminal como administrador", "", 0, 0),
+    // janelas (15 a 19)
+    ("topo", "Fixar janela por cima", "A janela da frente fica acima das outras", 3, 0x46),
+    ("centro", "Centralizar a janela", "", 0, 0),
+    ("esquerda", "Janela na metade esquerda", "", 0, 0),
+    ("direita", "Janela na metade direita", "", 0, 0),
+    ("vidro", "Deixar a janela transparente", "Aperte de novo para voltar", 0, 0),
+    // visual clean (20 a 26)
+    ("app", "Abrir o Gustavo Customizer", "", 3, 0x56),
+    ("dock", "Mostrar ou esconder o dock", "", 0, 0),
+    ("barra", "Mostrar ou esconder a barra", "", 0, 0),
+    ("ilha", "Mostrar ou esconder a ilha", "", 0, 0),
+    ("icones", "Ícones da área de trabalho", "Mostra ou esconde", 0, 0),
+    ("modo", "Trocar entre claro e escuro", "Barra, dock, ilha e este app", 0, 0),
+    ("tarefas", "Gerenciador de tarefas", "", 0, 0),
+    // sistema (27 a 33)
+    ("tocar", "Tocar ou pausar a música", "", 0, 0),
+    ("musica_prox", "Próxima música", "", 0, 0),
+    ("musica_ant", "Música anterior", "", 0, 0),
+    ("mic", "Microfone ligado ou mudo", "Vale para todos os programas", 0, 0),
+    ("memoria", "Liberar memória", "", 0, 0),
+    ("bloquear", "Bloquear o PC", "", 0, 0),
+    ("apagar_tela", "Apagar o monitor", "Volta ao mexer o mouse", 0, 0),
+];
+pub const GRUPOS: &[(&str, usize, usize)] = &[("Papel de parede", 0, 6), ("Print e gravação", 6, 12), ("Terminal", 12, 15), ("Janelas", 15, 20), ("Gustavo Customizer", 20, 27), ("Sistema", 27, 34)];
+/// Atalhos criados pela pessoa: abrem um programa, pasta ou site.
+pub fn meus(c: &Value) -> Vec<Value> { c["meus_atalhos"].as_array().cloned().unwrap_or_default() }
+const MEUS: i32 = 200;
+const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
+const SOLTAR: u32 = WM_APP + 1;
+const RELER: u32 = WM_APP + 2;
+static FALTA: AtomicI32 = AtomicI32::new(0);
+static OCUPADO: AtomicBool = AtomicBool::new(false);
+
+pub fn tecla(c: &Value, k: &str) -> (u32, u32) {
+    let p = TECLAS.iter().find(|t| t.0 == k).map_or((0, 0), |t| (t.3, t.4));
+    if c["teclas"][k].is_array() { par(&c["teclas"][k]) } else { p }
+}
+pub fn par(v: &Value) -> (u32, u32) { (v[0].as_u64().unwrap_or(0) as u32, v[1].as_u64().unwrap_or(0) as u32) }
+pub fn nome((m, v): (u32, u32)) -> String {
+    if v == 0 { return "Nenhuma".into(); }
+    let mut s = String::new();
+    for (b, n) in [(8, "Win + "), (2, "Ctrl + "), (1, "Alt + "), (4, "Shift + ")] { if m & b != 0 { s += n; } }
+    s + &match v { 0x25 => "Seta esquerda".into(), 0x26 => "Seta cima".into(), 0x27 => "Seta direita".into(), 0x28 => "Seta baixo".into(), 0x20 => "Espaço".into(), 0x21 => "Page Up".into(), 0x22 => "Page Down".into(), 0x23 => "End".into(), 0x24 => "Home".into(), 0x2c => "Print Screen".into(), 0x13 => "Pause".into(), 0x1b => "Esc".into(), 0x2d => "Insert".into(), 0x2e => "Delete".into(),
+        0x30..=0x39 | 0x41..=0x5a => (v as u8 as char).to_string(), 0x60..=0x69 => format!("Num {}", v - 0x60), 0x70..=0x87 => format!("F{}", v - 0x6f),
+        _ => unsafe { let mut b = [0u16; 40]; let n = GetKeyNameTextW((MapVirtualKeyW(v, MAPVK_VK_TO_VSC) << 16) as i32, &mut b); if n > 0 { String::from_utf16_lossy(&b[..n as usize]) } else { format!("Tecla {v}") } } }
+}
+fn janela() -> Option<HWND> { unsafe { FindWindowW(w!("VisualCleanFundo"), None).ok().filter(|h| !h.is_invalid()) } }
+/// Enquanto a pessoa escolhe uma tecla nova, solta as atuais.
+pub fn soltar() { if let Some(h) = janela() { unsafe { let _ = PostMessageW(Some(h), SOLTAR, WPARAM(0), LPARAM(0)); } } }
+pub fn reler() { if let Some(h) = janela() { unsafe { let _ = PostMessageW(Some(h), RELER, WPARAM(0), LPARAM(0)); } } }
+/// `GustavoCustomizer.exe --acao prox`: o mesmo que apertar o atalho.
+pub fn pedir(a: &str) { let Some(i) = TECLAS.iter().position(|t| t.0 == a) else { return }; if janela().is_none() { ligar(); for _ in 0..30 { std::thread::sleep(std::time::Duration::from_millis(100)); if janela().is_some() { break; } } } if let Some(h) = janela() { unsafe { let _ = PostMessageW(Some(h), WM_HOTKEY, WPARAM(i + 1), LPARAM(0)); } } }
+pub fn ligar() { if janela().is_none() { if let Ok(e) = std::env::current_exe() { let _ = std::process::Command::new(e).arg("--fundo").spawn(); } } }
+
+fn registrar(h: HWND, c: &Value) {
+    let mut falhas = vec![];
+    for (i, t) in TECLAS.iter().enumerate() {
+        let (m, v) = tecla(c, t.0);
+        unsafe {
+            let _ = UnregisterHotKey(Some(h), i as i32 + 1);
+            if v != 0 && c["atalhos"] != false && RegisterHotKey(Some(h), i as i32 + 1, HOT_KEY_MODIFIERS(m) | MOD_NOREPEAT, v).is_err() { falhas.push(t.0); }
+        }
+    }
+    let mut falhas: Vec<String> = falhas.iter().map(|s| s.to_string()).collect();
+    let l = meus(c);
+    for i in 0..40 {
+        unsafe {
+            let _ = UnregisterHotKey(Some(h), MEUS + i);
+            let Some(x) = l.get(i as usize) else { continue };
+            let (m, v) = par(&x["tecla"]);
+            if v != 0 && c["atalhos"] != false && RegisterHotKey(Some(h), MEUS + i, HOT_KEY_MODIFIERS(m) | MOD_NOREPEAT, v).is_err() { falhas.push(format!("meu{i}")); }
+        }
+    }
+    let _ = std::fs::write(crate::ajustes::dados().join("teclas_ocupadas.json"), json!(falhas).to_string());
+}
+/// Os papeis que entram na troca automatica e nos atalhos.
+fn lista(c: &Value) -> Vec<papel::Papel> {
+    let de = regras::s(c, "lista_de");
+    let l = papel::acervo();
+    let f: Vec<papel::Papel> = l.iter().filter(|p| match de.as_str() { "meus" => !p.we, "we" => p.we, "videos" => p.tipo == papel::Tipo::Video, _ => true }).cloned().collect();
+    if f.is_empty() { l } else { f }
+}
+/// d: 1 proximo, -1 anterior, 0 sorteio.
+fn passo(d: i32) {
+    let c = regras::ler();
+    let l = lista(&c);
+    if l.len() < 2 { return; }
+    let at = papel::atual();
+    let n = l.len() as i32;
+    let mut i = l.iter().position(|p| p.arq.to_string_lossy() == at).map_or(if d < 0 { n } else { -1 }, |i| i as i32);
+    for k in 0..n.min(6) {
+        i = if d == 0 { let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(7, |t| t.subsec_nanos() / 97 + k as u32 * 7919); let x = (t % n as u32) as i32; if x == i { (x + 1) % n } else { x } } else if k == 0 { (i + d).rem_euclid(n) } else { (i + d.signum()).rem_euclid(n) };
+        if papel::aplicar(&l[i as usize]).is_ok() { return; }
+    }
+}
+/// Troca numa linha separada; apertos seguidos se somam numa troca so.
+fn trocar(d: i32) {
+    if d != 0 { FALTA.fetch_add(d, Relaxed); }
+    if OCUPADO.swap(true, Relaxed) { return; }
+    std::thread::spawn(move || {
+        unsafe { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); }
+        if d == 0 { passo(0); }
+        loop { let f = FALTA.swap(0, Relaxed); if f == 0 { break; } passo(f); }
+        OCUPADO.store(false, Relaxed);
+    });
+}
+
+struct Est { c: Value, hora: Option<std::time::SystemTime>, v: Vigia, ac: Ac, novo: (Ac, u32), troca: Instant, volta: u32, exe: Option<std::time::SystemTime>, discord: bool }
+static mut S: Option<Est> = None;
+#[allow(static_mut_refs)]
+fn st() -> Option<&'static mut Est> { unsafe { S.as_mut() } }
+pub fn hora_exe() -> Option<std::time::SystemTime> { std::env::current_exe().and_then(std::fs::metadata).and_then(|m| m.modified()).ok() }
+
+pub fn abrir() {
+    unsafe {
+        let troca = std::env::args().any(|a| a == "--troca");
+        if troca { std::thread::sleep(std::time::Duration::from_millis(800)); }
+        let _m = CreateMutexW(None, false, w!("VisualClean_fundo"));
+        if GetLastError() == ERROR_ALREADY_EXISTS { return; }
+        let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let mut c = regras::ler();
+        if c["clipe_no_papel"].is_null() { crate::barra::Cfg::ler().por(&[("clipe_onde", json!("papel"))]); regras::por("clipe_no_papel", json!(true)); c = regras::ler(); }
+        let inst = GetModuleHandleW(None).unwrap();
+        RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(proc), hInstance: inst.into(), lpszClassName: w!("VisualCleanFundo"), ..Default::default() });
+        let h = CreateWindowExW(WS_EX_TOOLWINDOW, w!("VisualCleanFundo"), w!(""), WS_POPUP, 0, 0, 0, 0, None, None, Some(inst.into()), None).unwrap();
+        inicio(&c);
+        registrar(h, &c);
+        regras::ouvir_tela(h);
+        let feito = c["discord_visto"] == true;
+        S = Some(Est { c, hora: regras::hora(), v: Vigia::novo(), ac: Ac::Nada, novo: (Ac::Nada, 0), troca: Instant::now(), volta: 0, exe: hora_exe(), discord: feito });
+        SetTimer(Some(h), 1, 500, None);
+        let mut m = MSG::default();
+        while GetMessageW(&mut m, None, 0, 0).as_bool() { DispatchMessageW(&m); }
+    }
+}
+fn inicio(c: &Value) {
+    let v = std::env::current_exe().ok().filter(|_| c["inicio"] != false).map(|e| reg::Val::Sz(format!("\"{}\" --fundo", e.display())));
+    let _ = reg::por(reg::Raiz::U, RUN, "GustavoCustomizerPapel", v.as_ref());
+}
+fn apertou(i: usize) {
+    let Some(t) = TECLAS.get(i) else { return };
+    match t.0 {
+        "leque" => eu(&["--seletor"]),
+        "prox" => trocar(1), "ant" => trocar(-1), "sorte" => trocar(0),
+        "pausa" => { let p = papel::estado()["pausado"] != true; papel::gravar("pausado", json!(p)); }
+        "mudo" => { let c = regras::ler(); regras::por("mudo", json!(c["mudo"] == false)); }
+        "print" => eu(&["--print", "area"]), "print_tela" => eu(&["--print", "tela"]), "print_janela" => eu(&["--print", "janela"]), "cor" => eu(&["--print", "cor"]),
+        "gravar" => eu(&["--gravar"]), "gravar_area" => eu(&["--gravar", "area"]), "app" => eu(&[]),
+        k => acoes::fazer(k),
+    }
+}
+/// Outro processo deste mesmo programa, podendo vir para a frente.
+pub fn eu(a: &[&str]) { if let Ok(e) = std::env::current_exe() { if let Ok(p) = std::process::Command::new(e).args(a).spawn() { unsafe { let _ = AllowSetForegroundWindow(p.id()); } } } }
+impl Est {
+    fn tique(&mut self, h: HWND) {
+        self.volta += 1;
+        let q = regras::hora();
+        if q != self.hora { self.hora = q; self.c = regras::ler(); inicio(&self.c); registrar(h, &self.c); }
+        if self.volta % 10 == 0 {
+            if self.exe.is_some() && hora_exe().is_some_and(|x| Some(x) != self.exe) { // chegou versao nova
+                if let Ok(e) = std::env::current_exe() { let _ = std::process::Command::new(e).args(["--fundo", "--troca"]).spawn(); }
+                unsafe { let _ = DestroyWindow(h); }
+                return;
+            }
+            papel::ligar_motor();
+        }
+        if !self.discord && self.volta % 20 == 4 && crate::sons::discord_aberto() { self.discord = true; regras::por("discord_visto", json!(true)); std::thread::spawn(|| { crate::sons::arrumar(); }); }
+        let e = papel::estado();
+        if self.volta == 6 { papel::assumir(); }
+        if self.volta == 40 && e["tipo"] == "we" { papel::acordar_we(); }
+        // ele abre sozinho com o Windows e cobriria o nosso
+        if (self.volta == 40 || self.volta == 160) && matches!(e["tipo"].as_str(), Some("cena" | "video")) && (papel::aberto("wallpaper64") || papel::aberto("wallpaper32")) { papel::deles(&["-control", "closeWallpaper"]); }
+        // papel do Wallpaper Engine: quem desenha e ele, entao a regra vira um comando para ele
+        if e["tipo"] == "we" {
+            let mut a = self.v.ver(&regras::telas(), &self.c).into_iter().min().unwrap_or(Ac::Nada);
+            if e["pausado"] == true || papel::camada().is_some_and(regras::clipe_na_mesa) { a = a.max(Ac::Pausar); }
+            if a != self.novo.0 { self.novo = (a, 0); } else { self.novo.1 += 1; }
+            if a != self.ac && self.novo.1 >= 1 {
+                let o = std::mem::replace(&mut self.ac, a);
+                std::thread::spawn(move || {
+                    if o >= Ac::Pausar && a < Ac::Pausar { papel::mandar("play"); }
+                    if o == Ac::Mudo { papel::mandar("unmute"); }
+                    match a { Ac::Mudo => papel::mandar("mute"), Ac::Pausar => papel::mandar("pause"), Ac::Parar => papel::mandar("stop"), Ac::Nada => {} }
+                });
+            }
+        } else { self.ac = Ac::Nada; }
+        let min = regras::s(&self.c, "lista").parse::<u64>().unwrap_or(0);
+        if min == 0 { self.troca = Instant::now(); } else if self.troca.elapsed().as_secs() >= min * 60 && e["pausado"] != true { self.troca = Instant::now(); trocar(if regras::s(&self.c, "ordem") == "sorteio" { 0 } else { 1 }); }
+    }
+}
+extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    unsafe {
+        match m {
+            WM_TIMER => { if let Some(s) = st() { s.tique(h); } }
+            WM_HOTKEY => { if let Some(s) = st() { s.troca = Instant::now(); } if wp.0 as i32 >= MEUS { if let Some(x) = meus(&regras::ler()).get(wp.0 - MEUS as usize) { let a = x["alvo"].as_str().unwrap_or("").to_string(); acoes::abrir(&a, ""); } } else { apertou((wp.0 as usize).wrapping_sub(1)); } }
+            SOLTAR => { for i in 0..TECLAS.len() { let _ = UnregisterHotKey(Some(h), i as i32 + 1); } for i in 0..40 { let _ = UnregisterHotKey(Some(h), MEUS + i); } }
+            RELER => registrar(h, &regras::ler()),
+            WM_POWERBROADCAST => { regras::energia_msg(wp, lp); return LRESULT(1); }
+            WM_DESTROY => PostQuitMessage(0),
+            _ => return DefWindowProcW(h, m, wp, lp),
+        }
+        LRESULT(0)
+    }
+}

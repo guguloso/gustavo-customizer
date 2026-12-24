@@ -1,0 +1,330 @@
+//! Ilha: musica, clima, calendario e sistema.
+//! O visual de vidro (capa desfocada no fundo, borda clara, reflexo que passa) e o arranjo do player
+//! foram adaptados do SQL OS, de trippinginmylaces (licenca MIT, em LICENCA-SQL-OS.txt).
+use crate::casca::*;
+use crate::midia::{self, Cmd, Est, Faixa};
+use crate::monitores::Tempo;
+use crate::topo::vel;
+use crate::{ic, ui::*, win::{self, Foto}};
+use std::time::{Duration, Instant};
+use windows::Win32::Graphics::Direct2D::{Common::*, ID2D1Bitmap};
+use windows::Win32::System::SystemInformation::GetLocalTime;
+use windows_numerics::Vector2 as P2;
+
+const MESES: [&str; 12] = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
+const SEM: [&str; 7] = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
+const TAM: [(f32, f32); 4] = [(460.0, 160.0), (360.0, 150.0), (290.0, 232.0), (340.0, 128.0)]; // musica, clima, calendario, sistema
+const LARG: f32 = 640.0;
+const ALT: f32 = 290.0;
+const H0: f32 = crate::topo::ALT;
+const W: u32 = 0xffffff;
+fn br(a: f32) -> Cor { Cor(W, a / 255.0) }
+#[derive(Clone)] pub enum Tipo { App { app: String, titulo: String, texto: String }, Volume(i32), Caps(bool) }
+#[derive(Clone)] enum Bot { Tocar, Prox, Ant, Ir, Aviso(String) }
+pub struct Ilha {
+    pub f: Folha, fx: Faixa, linha: i32, capa: Option<Foto>, vidro: Option<Foto>, bcapa: Option<ID2D1Bitmap>, bvidro: Option<ID2D1Bitmap>, tinta: Option<u32>, pub tempo: Option<Tempo>, hora: String,
+    pub aberta: bool, pag: usize, aviso: Option<(Tipo, Instant)>, w: Fis, h: Fis, op: Fis, rol: Fis, tq: Toque, ap: Option<R>, chave: String, fase: f32, bots: Vec<(R, Bot)>, luz: f32, conta: u32, fecha: Option<Instant>, abre: Option<Instant>, roda: Instant, caps: bool, ult_eq: Instant,
+}
+impl Ilha {
+    pub fn nova() -> Ilha { Ilha { f: Folha::nova("Ilha", false), fx: Default::default(), linha: -1, capa: None, vidro: None, bcapa: None, bvidro: None, tinta: None, tempo: None, hora: String::new(), aberta: false, pag: 0, aviso: None, w: Fis::nova(130.0, 460.0, 32.0), h: Fis::nova(H0, 460.0, 32.0), op: Fis::nova(1.0, 260.0, 32.0), rol: Fis::nova(0.0, 170.0, 24.0), tq: Toque::novo(0.78), ap: None, chave: String::new(), fase: 0.0, bots: vec![], luz: -1.0, conta: 0, fecha: None, abre: None, roda: Instant::now(), caps: caps(), ult_eq: Instant::now() } }
+    pub fn posicionar(&mut self) { let (t, e) = (win::principal(), self.f.esc()); let w = (LARG * e) as i32; self.f.por(t.left + (t.right - t.left - w) / 2, t.top, w, (ALT * e) as i32); }
+    fn forma(&self, notch: bool) -> R { r((LARG - self.w.v) / 2.0, if notch { 0.0 } else { 3.0 }, self.w.v, self.h.v) }
+    fn tem_letra(&self, c: &crate::barra::Cfg) -> bool { self.pag == 0 && self.fx.est != Est::Nada && c.b("letra", true) && self.fx.letra.len() > 1 }
+    fn verso(&self) -> &str { if self.linha >= 0 { self.fx.letra.get(self.linha as usize).map_or("", |l| &l.1) } else { "" } }
+    fn frase(&self, c: &crate::barra::Cfg) -> String { let v = self.verso(); if c.b("letra", true) && !v.is_empty() { v.into() } else { [self.fx.titulo.as_str(), self.fx.artista.as_str()].iter().filter(|s| !s.is_empty()).copied().collect::<Vec<_>>().join("  ·  ") } }
+    pub fn tocando(&self) -> Option<(&Faixa, &str, Option<&ID2D1Bitmap>)> { (self.fx.est != Est::Nada).then(|| (&self.fx, self.verso(), self.bcapa.as_ref())) }
+}
+fn caps() -> bool { unsafe { windows::Win32::UI::Input::KeyboardAndMouse::GetKeyState(0x14) & 1 != 0 } }
+fn relogio() -> String { let d = unsafe { GetLocalTime() }; format!("{}, {} de {}   {:02}:{:02}", SEM[d.wDayOfWeek as usize % 7], d.wDay, &MESES[(d.wMonth as usize).clamp(1, 12) - 1][..3], d.wHour, d.wMinute) }
+/// Cor viva da capa, clareada para aparecer no escuro. `None` se ela for quase cinza.
+fn viva(f: &Foto) -> Option<u32> {
+    let (q, mut t, mut s) = (f.reduzir(16, 16), [0f32; 3], 1e-6);
+    for p in q.px.chunks_exact(4) { let v = [p[2] as f32, p[1] as f32, p[0] as f32]; let (a, b) = (v.iter().fold(0f32, |a, b| a.max(*b)), v.iter().fold(255f32, |a, b| a.min(*b))); let k = (a - b) * a / 255.0 + 1.0; s += k; for c in 0..3 { t[c] += v[c] * k; } }
+    let t = t.map(|v| v / s);
+    let z = 235.0 / t.iter().fold(1f32, |a, b| a.max(*b));
+    let t = t.map(|v| (v * z).min(255.0));
+    if t.iter().fold(0f32, |a, b| a.max(*b)) - t.iter().fold(255f32, |a, b| a.min(*b)) < 34.0 { return None; }
+    Some(t.iter().fold(0, |a, v| a << 8 | v.round() as u32))
+}
+/// Capa bem desfocada e escurecida, para o fundo da ilha.
+fn borrada(f: &Foto) -> Foto {
+    let q = f.reduzir(56, 56).embacar(3).embacar(1);
+    let mut o = q.px.to_vec();
+    for p in o.chunks_exact_mut(4) { let l = p[0] as f32 * 0.114 + p[1] as f32 * 0.587 + p[2] as f32 * 0.299; let z = 0.8 * (88.0 / l.max(1.0)).min(1.0); for c in 0..3 { p[c] = (p[c] as f32 * z) as u8; } }
+    Foto { px: o.into(), w: q.w, h: q.h }
+}
+pub fn midia(c: &mut Casca) {
+    let n = midia::faixa();
+    let i = &mut c.ilha;
+    let nova = n.capa.as_ref().map(|x| x.len()) != i.fx.capa.as_ref().map(|x| x.len()) || n.titulo != i.fx.titulo;
+    if n.titulo != i.fx.titulo || n.artista != i.fx.artista { i.linha = -1; }
+    if nova {
+        i.capa = n.capa.as_ref().and_then(|b| c.ui.abrir_pontos(None, b)).and_then(|f| { let q = f.w.min(f.h); f.cortar((f.w - q) / 2, (f.h - q) / 2, q, q) }).map(|f| f.reduzir(160, 160));
+        i.tinta = i.capa.as_ref().and_then(viva);
+        i.vidro = if i.tinta.is_some() { i.capa.as_ref().map(borrada) } else { None };
+        (i.bcapa, i.bvidro) = (None, None);
+    }
+    i.fx = n;
+    pintar_barra(c);
+    mudar(c);
+}
+pub fn letra(c: &mut Casca) {
+    c.ilha.fx = midia::faixa();
+    let n = c.ilha.fx.linha();
+    c.ilha.linha = n;
+    let r = &mut c.ilha.rol;
+    if (n as f32 - r.v).abs() > 4.0 { r.v = n as f32; }
+    r.alvo = n as f32;
+    mudar(c);
+}
+pub fn pintar_barra(c: &mut Casca) { let t = if c.cfg.s("ilha_cor", "musica") == "musica" && c.ilha.fx.est != Est::Nada { c.ilha.tinta } else { None }; c.topo.tingir(t); }
+pub fn avisar(c: &mut Casca, t: Tipo, ms: u64) { if c.ilha.aberta || matches!(t, Tipo::App { .. }) && !c.cfg.b("avisos", true) { return; } c.ilha.aviso = Some((t, Instant::now() + Duration::from_millis(ms))); mudar(c); }
+pub fn mudar(c: &mut Casca) {
+    let i = &c.ilha;
+    let u = &mut c.ui;
+    let (ch, w, mut h) = match &i.aviso {
+        Some((Tipo::App { titulo, texto, .. }, _)) => (format!("app{titulo}{texto}"), 400.0, 86.0),
+        Some((Tipo::Volume(_), _)) => ("volume".into(), 250.0, H0), Some((Tipo::Caps(_), _)) => ("caps".into(), 250.0, H0),
+        None if i.aberta => { let (w, h) = TAM[i.pag]; (format!("pag{}", i.pag), w, h + if i.tem_letra(&c.cfg) { 84.0 } else { 0.0 }) }
+        None if i.fx.est != Est::Nada => { let t = i.frase(&c.cfg); let l = u.larg(&t, 12.0, 600) + 128.0; (format!("letra{t}"), l.clamp(230.0, 520.0), H0) }
+        None => ("tempo".into(), u.larg(&relogio(), 13.0, 600) + if i.tempo.is_some() && c.cfg.b("clima", true) { 92.0 } else { 34.0 }, H0),
+    };
+    if c.cfg.s("ilha_forma", "pilula") != "notch" && h == H0 { h -= 6.0; }
+    let i = &mut c.ilha;
+    if ch != i.chave { i.op.v = 0.0; i.op.vel = 0.0; i.chave = ch; }
+    i.op.alvo = 1.0; i.w.alvo = w; i.h.alvo = h;
+    let (k, a) = if h > i.h.v { (460.0, 32.0) } else { (560.0, 45.0) };
+    for f in [&mut i.w, &mut i.h] { f.k = k; f.c = a; }
+    i.f.suja = true;
+}
+fn abrir(c: &mut Casca, v: bool) { if v != c.ilha.aberta { c.ilha.aberta = v; if v { c.ilha.aviso = None; c.ilha.pag = if c.ilha.fx.est != Est::Nada { 0 } else if c.ilha.tempo.is_some() { 1 } else { 2 }; } mudar(c); } }
+fn sobre(c: &Casca) -> bool { c.ilha.f.vis && c.ilha.forma(c.cfg.s("ilha_forma", "pilula") == "notch").dentro(-3.0).tem(c.ilha.f.cursor()) }
+pub fn conferir(c: &mut Casca) {
+    let t = relogio();
+    if t != c.ilha.hora { c.ilha.hora = t; mudar(c); }
+    let k = caps();
+    if k != c.ilha.caps { c.ilha.caps = k; avisar(c, Tipo::Caps(k), 1500); }
+    c.ilha.conta += 1;
+    if c.ilha.conta % 150 == 20 && c.cfg.s("ilha_cor", "musica") != "preta" && c.ilha.f.vis { c.ilha.luz = 0.0; c.ilha.f.suja = true; } // reflexo de luz a cada 30 segundos: a barra inteira redesenha enquanto ele passa
+    if c.ilha.aberta && c.ilha.fecha.is_none() && !sobre(c) { c.ilha.fecha = Some(Instant::now() + Duration::from_millis(200)); }
+}
+pub fn entrada(c: &mut Casca, e: Ent, p: (f32, f32)) {
+    match e {
+        Ent::Move => { c.ilha.fecha = None; if !c.ilha.aberta && c.ilha.abre.is_none() { c.ilha.abre = Some(Instant::now() + Duration::from_millis(35)); } }
+        Ent::Sai => { c.ilha.fecha = Some(Instant::now() + Duration::from_millis(260)); c.ilha.abre = None; }
+        Ent::Baixa(Bt::E) => { c.ilha.ap = c.ilha.bots.iter().find(|b| b.0.tem(p)).map(|b| b.0); c.ilha.tq.apertar(); }
+        Ent::Sobe(Bt::E) => {
+            c.ilha.tq.soltar();
+            if let Some((q, b)) = c.ilha.bots.iter().find(|b| b.0.tem(p)).cloned() { match b {
+                Bot::Tocar => midia::manda(Cmd::Tocar), Bot::Prox => midia::manda(Cmd::Prox), Bot::Ant => midia::manda(Cmd::Ant),
+                Bot::Ir => midia::manda(Cmd::Ir(c.ilha.fx.dur * ((p.0 - q.x) / q.w).clamp(0.0, 1.0) as f64)),
+                Bot::Aviso(a) => { c.ilha.aviso = None; mudar(c); c.ativar(&a); }
+            } }
+        }
+        Ent::Roda(d) if c.ilha.aberta && c.ilha.roda.elapsed().as_millis() > 220 => { c.ilha.roda = Instant::now(); c.ilha.pag = (c.ilha.pag as i32 + if d < 0.0 { 1 } else { 3 }) as usize % 4; mudar(c); }
+        _ => {}
+    }
+}
+fn mmss(s: f64) -> String { format!("{}:{:02}", s as i64 / 60, s as i64 % 60) }
+pub fn quadro(c: &mut Casca) -> bool {
+    let ag = Instant::now();
+    if c.ilha.aviso.as_ref().is_some_and(|a| a.1 <= ag) { c.ilha.aviso = None; mudar(c); }
+    if c.ilha.fecha.is_some_and(|t| t <= ag) { c.ilha.fecha = None; if !sobre(c) { abrir(c, false); } }
+    if c.ilha.abre.is_some_and(|t| t <= ag) { c.ilha.abre = None; if sobre(c) { abrir(c, true); } }
+    let espera = c.ilha.fecha.is_some() || c.ilha.abre.is_some();
+    if c.ilha.aberta && c.ilha.pag == 0 && c.ilha.tem_letra(&c.cfg) != (c.ilha.h.alvo > 200.0) { mudar(c); } // a letra chegou com o painel ja aberto
+    // as ondinhas e a barra de tempo pedem poucos quadros, nao todos
+    let eq = c.ilha.f.vis && c.ilha.fx.est == Est::Toca && c.ilha.aviso.is_none() && (!c.ilha.aberta || c.ilha.pag == 0);
+    if eq && !c.ilha.f.suja && c.ilha.roda_eq() { c.ilha.f.suja = true; }
+    if !c.ilha.f.suja { if eq { c.em_breve(33); } return espera; }
+    let i = &mut c.ilha;
+    let dt = i.f.dt();
+    if !i.f.vis { i.f.suja = false; i.luz = -1.0; return false; }
+    if eq { i.fase += dt; }
+    let mut vivo = i.w.passo(dt, 0.05) | i.h.passo(dt, 0.05) | i.op.passo(dt, 0.015) | i.rol.passo(dt, 0.01) | i.tq.f.passo(dt, 0.002);
+    let notch = c.cfg.s("ilha_forma", "pilula") == "notch";
+    let modo = c.cfg.s("ilha_cor", "musica");
+    if i.luz >= 0.0 {
+        i.luz += dt / 2.3;
+        let t = win::principal(); let e = i.f.esc();
+        let v = i.luz.min(1.0); let s = 0.5 - 0.5 * (std::f32::consts::PI * v).cos();
+        let lw = (t.right - t.left) as f32 / e;
+        let x = -160.0 + (lw + 320.0) * s;
+        if i.luz >= 1.0 { i.luz = -1.0; c.topo.luz = -9999.0; } else { c.topo.luz = x; vivo = true; }
+        c.topo.f.suja = true;
+    }
+    let lx = if i.luz >= 0.0 { c.topo.luz - (i.f.x - win::principal().left) as f32 / i.f.esc() } else { -999.0 };
+    let q = i.forma(notch);
+    let mut bots = vec![];
+    let cfg = &c.cfg;
+    let uso = c.uso;
+    let (mut bc, mut bv) = (i.bcapa.take(), i.bvidro.take());
+    let fp: *mut Folha = &mut i.f; // a folha e os dados da ilha sao partes separadas
+    let i2 = &*i;
+    unsafe { &mut *fp }.pintar(&mut c.ui, dt, |u, _, _| {
+        u.fixo = true;
+        if bc.is_none() { bc = i2.capa.as_ref().and_then(|f| u.de_pontos(&f.px, f.w, f.h)); }
+        if bv.is_none() { bv = i2.vidro.as_ref().and_then(|f| u.de_pontos(&f.px, f.w, f.h)); }
+        let d = Des { i: i2, cfg, capa: bc.as_ref(), op: i2.op.v.clamp(0.0, 1.0), cor: i2.tinta.unwrap_or(W), uso };
+        if q.h > H0 + 12.0 { for k in 0..7 { let k = k as f32; if let Some(g) = contorno(u, r(q.x - k * 1.6, q.y, q.w + k * 3.2, q.h + k * 2.0), notch) { u.encher(&g, Cor(0, 0.035)); } } } // sombra so quando aberta
+        let Some(g) = contorno(u, q, notch) else { return };
+        if modo == "preta" { u.encher(&g, Cor(0, 1.0)); } else {
+            let ab = 0.62 + 0.35 * ((q.h - 26.0) / 50.0).clamp(0.0, 1.0);
+            if let (Some(b), "musica", true) = (&bv, modo.as_str(), i2.fx.est != Est::Nada) { let t = u.tinta_foto(b, r(q.x, q.y + (q.h - q.w) / 2.0, q.w, q.w), ab); u.encher_com(&g, t.as_ref()); }
+            else { let c = if modo == "musica" && i2.fx.est != Est::Nada { i2.tinta.unwrap_or(0x84848c) } else { 0x84848c }; let t = u.tinta((q.x, q.y), (q.x + q.w / 2.0, q.y + q.h), &[(0.0, Cor(mistura(c, 0, 0.55), 1.0)), (1.0, Cor(mistura(c, 0, 0.82), 1.0))], ab); u.encher_com(&g, t.as_ref()); }
+            if let Some(g) = contorno(u, q.dentro(0.5), notch) { let l = u.tinta((q.x, q.y), (q.x, q.y + q.h), &[(0.0, br(125.0)), (1.0, br(28.0))], 1.0); u.tracar_com(&g, l.as_ref(), 1.0); }
+        }
+        u.camada(Some(&g), 1.0, |u| {
+            if lx > -160.0 && lx < LARG + 60.0 { let b = u.tinta((lx, 0.0), (lx + 90.0, 34.0), &[(0.0, br(0.0)), (0.5, br(70.0)), (1.0, br(0.0))], 1.0); u.ret_com(q, 0.0, b.as_ref()); }
+            if i2.aviso.is_some() { d.aviso(u, q, &mut bots); }
+            else if i2.aberta {
+                let a = r((LARG - i2.w.alvo) / 2.0, q.y, i2.w.alvo, i2.h.alvo);
+                match i2.pag { 0 => d.musica(u, a, &mut bots), 1 => d.clima(u, a), 2 => d.calendario(u, a), _ => d.sistema(u, a) }
+                for k in 0..4 { u.bola(a.x + a.w / 2.0 + (k as f32 - 1.5) * 9.0, a.y + a.h - 8.0, 2.0, d.b(if k == i2.pag { 220.0 } else { 60.0 })); }
+            } else { d.mini(u, q); }
+        });
+        u.mao = bots.iter().any(|b: &(R, Bot)| b.0.tem(u.mouse));
+        u.fixo = false;
+    });
+    (i.bcapa, i.bvidro, i.bots) = (bc, bv, bots);
+    i.f.suja = vivo;
+    i.ult_eq = Instant::now();
+    if eq && !vivo { c.em_breve(33); }
+    vivo || espera
+}
+impl Ilha { fn roda_eq(&self) -> bool { self.ult_eq.elapsed().as_millis() >= 32 } }
+fn contorno(u: &Ui, q: R, notch: bool) -> Option<windows::Win32::Graphics::Direct2D::ID2D1PathGeometry> {
+    let t = ((q.h - H0) / 90.0).clamp(0.0, 1.0);
+    let p = |x: f32, y: f32| P2 { X: x, Y: y };
+    let cu = |a: P2, b: P2, c: P2| D2D1_BEZIER_SEGMENT { point1: a, point2: b, point3: c };
+    let (l, d, b) = (q.x, q.x + q.w, q.y + q.h);
+    u.forma(|g| unsafe {
+        if !notch {
+            let (z, k) = ((q.h / 2.0).min(13.0 + 17.0 * t), 0.448);
+            g.BeginFigure(p(l + z, q.y), D2D1_FIGURE_BEGIN_FILLED);
+            g.AddLine(p(d - z, q.y)); g.AddBezier(&cu(p(d - z * k, q.y), p(d, q.y + z * k), p(d, q.y + z)));
+            g.AddLine(p(d, b - z)); g.AddBezier(&cu(p(d, b - z * k), p(d - z * k, b), p(d - z, b)));
+            g.AddLine(p(l + z, b)); g.AddBezier(&cu(p(l + z * k, b), p(l, b - z * k), p(l, b - z)));
+            g.AddLine(p(l, q.y + z)); g.AddBezier(&cu(p(l, q.y + z * k), p(l + z * k, q.y), p(l + z, q.y)));
+        } else {
+            let (z, s) = (11.0 + 15.0 * t, 7.0 + 5.0 * t); // canto de baixo e curva que encosta na borda da tela
+            g.BeginFigure(p(l - s, 0.0), D2D1_FIGURE_BEGIN_FILLED);
+            g.AddBezier(&cu(p(l - s * 0.33, 0.0), p(l, s * 0.33), p(l, s)));
+            g.AddLine(p(l, b - z)); g.AddBezier(&cu(p(l, b - z * 0.42), p(l + z * 0.42, b), p(l + z, b)));
+            g.AddLine(p(d - z, b)); g.AddBezier(&cu(p(d - z * 0.42, b), p(d, b - z * 0.42), p(d, b - z)));
+            g.AddLine(p(d, s)); g.AddBezier(&cu(p(d, s * 0.33), p(d + s * 0.33, 0.0), p(d + s, 0.0)));
+        }
+        g.EndFigure(D2D1_FIGURE_END_CLOSED);
+    })
+}
+struct Des<'a> { i: &'a Ilha, cfg: &'a crate::barra::Cfg, capa: Option<&'a ID2D1Bitmap>, op: f32, cor: u32, uso: crate::monitores::Uso }
+impl Des<'_> {
+    fn b(&self, a: f32) -> Cor { Cor(W, a / 255.0 * self.op) }
+    fn arte(&self, u: &mut Ui, q: R, z: f32) { match self.capa { Some(b) => { let t = u.tinta_foto(b, q, self.op); u.ret_com(q, z, t.as_ref()); } None => { u.ret(q, z, Cor(0x3a3a3e, self.op)); u.ico(q.x + q.w / 2.0, q.y + q.h / 2.0, q.w * 0.55, ic::NOTAS, self.b(200.0)); } } }
+    fn ondas(&self, u: &Ui, x: f32, y: f32, h: f32, l: f32, esp: f32) {
+        let t = self.i.fase;
+        for k in 0..4 { let k = k as f32; let f = if self.i.fx.est == Est::Toca { 0.22 + 0.78 * ((t * (5.1 + k * 1.37) + k * 1.9).sin() * (t * (2.3 + k * 0.6) + k).sin()).abs() } else { 0.2 }; let a = (h * f).max(l); u.ret(r(x + k * esp, y - a / 2.0, l, a), l / 2.0, Cor(self.cor, self.op)); }
+    }
+    fn mini(&self, u: &mut Ui, q: R) {
+        let cy = q.y + q.h / 2.0;
+        let h = &self.i.hora;
+        if self.i.fx.est != Est::Nada {
+            self.arte(u, r(q.x + 6.0, cy - 9.0, 18.0, 18.0), 5.0);
+            u.txt(r(q.x + 32.0, q.y, q.w - 114.0, q.h), &self.i.frase(self.cfg), 12.0, 600, self.b(240.0), Al::C);
+            u.txt(r(q.x + q.w - 78.0, q.y, 42.0, q.h), h.get(h.len().saturating_sub(5)..).unwrap_or(""), 12.0, 600, self.b(225.0), Al::D);
+            self.ondas(u, q.x + q.w - 28.0, cy, 12.0, 2.6, 4.6);
+            return;
+        }
+        let mut z = q;
+        if let (Some(t), true) = (&self.i.tempo, self.cfg.b("clima", true)) { u.ico(q.x + 20.0, cy, 16.0, t.icone, self.b(235.0)); u.txt(r(q.x + 31.0, q.y, 40.0, q.h), &t.temp, 12.0, 600, self.b(215.0), Al::E); z = r(q.x + 58.0, q.y, q.w - 58.0, q.h); }
+        u.txt(z, h, 13.0, 600, self.b(245.0), Al::C);
+    }
+    fn aviso(&self, u: &mut Ui, q: R, bots: &mut Vec<(R, Bot)>) {
+        let cy = q.y + q.h / 2.0;
+        match &self.i.aviso.as_ref().unwrap().0 {
+            Tipo::Volume(v) => {
+                u.ico(q.x + 19.5, cy, 15.0, if *v == 0 { ic::SOM_M } else if *v < 34 { ic::SOM_B } else { ic::SOM }, self.b(255.0));
+                let b = r(q.x + 40.0, cy - 2.0, q.w - 98.0, 4.0);
+                u.ret(b, 2.0, self.b(50.0)); u.ret(r(b.x, b.y, b.w * *v as f32 / 100.0, 4.0), 2.0, self.b(245.0));
+                u.txt(r(q.x + q.w - 54.0, q.y, 42.0, q.h), &if *v > 0 { format!("{v}%") } else { "Mudo".into() }, 12.0, 600, self.b(255.0), Al::D);
+            }
+            Tipo::Caps(on) => { u.ico(q.x + 19.5, cy, 15.0, if *on { ic::CAPS1 } else { ic::CAPS0 }, self.b(255.0)); u.txt(r(q.x + 40.0, q.y, q.w - 54.0, q.h), if *on { "Caps Lock ligado" } else { "Caps Lock desligado" }, 12.0, 600, self.b(255.0), Al::D); }
+            Tipo::App { app, titulo, texto } => {
+                let (x, y, l) = (q.x + 16.0, q.y + 23.0, q.w - 88.0);
+                u.ret(r(x, y, 40.0, 40.0), 12.0, self.b(34.0)); u.ico(x + 20.0, y + 20.0, 18.0, ic::SINO, self.b(255.0));
+                let t = if titulo.is_empty() { app } else { titulo };
+                u.txt(r(x + 54.0, q.y + 14.0, l, 16.0), app, 11.0, 500, self.b(155.0), Al::E);
+                u.txt(r(x + 54.0, q.y + 31.0, l, 18.0), t, 14.0, 600, self.b(255.0), Al::E);
+                u.txt(r(x + 54.0, q.y + 51.0, l, 18.0), texto, 12.0, 500, self.b(195.0), Al::E);
+                bots.push((q, Bot::Aviso(app.clone())));
+            }
+        }
+    }
+    fn botao(&self, u: &mut Ui, x: f32, y: f32, i: char, t: f32, b: Bot, bots: &mut Vec<(R, Bot)>) {
+        let q = r(x - t * 0.9, y - t * 0.9, t * 1.8, t * 1.8);
+        if self.i.ap.is_some_and(|a| a.tem((x, y))) { u.escala(x, y, self.i.tq.f.v); }
+        if q.tem(u.mouse) { u.bola(x, y, t * 0.9, self.b(30.0)); }
+        u.ico(x, y, t, i, self.b(255.0));
+        u.escala(0.0, 0.0, 1.0);
+        bots.push((q, b));
+    }
+    fn musica(&self, u: &mut Ui, q: R, bots: &mut Vec<(R, Bot)>) {
+        let (x, y, f) = (q.x + 18.0, q.y + 16.0, &self.i.fx);
+        self.arte(u, r(x, y, 62.0, 62.0), 14.0);
+        if f.est == Est::Nada { u.txt(r(x + 78.0, y, 280.0, 62.0), "Nada tocando", 15.0, 600, self.b(170.0), Al::E); return; }
+        u.txt(r(x + 78.0, y + 11.0, q.w - 160.0, 20.0), &f.titulo, 15.0, 600, self.b(255.0), Al::E);
+        u.txt(r(x + 78.0, y + 33.0, q.w - 160.0, 18.0), &f.artista, 12.0, 500, self.b(170.0), Al::E);
+        self.ondas(u, q.x + q.w - 48.0, y + 31.0, 22.0, 4.0, 6.4);
+        let mut yb = y + 78.0;
+        if self.i.tem_letra(self.cfg) { self.letra(u, r(q.x + 20.0, y + 64.0, q.w - 40.0, 82.0)); yb += 84.0; }
+        let b = r(x + 42.0, yb - 2.5, q.w - 120.0, 5.0);
+        let p = f.pos();
+        u.ret(b, 2.5, self.b(50.0));
+        u.ret(r(b.x, b.y, b.w * if f.dur > 0.0 { (p / f.dur).min(1.0) as f32 } else { 0.0 }, 5.0), 2.5, Cor(self.cor, self.op));
+        u.txt(r(x, yb - 8.0, 38.0, 16.0), &mmss(p), 11.0, 500, self.b(150.0), Al::E);
+        if f.dur > 0.0 { u.txt(r(q.x + q.w - 56.0, yb - 8.0, 38.0, 16.0), &mmss(f.dur), 11.0, 500, self.b(150.0), Al::D); bots.push((r(b.x, b.y - 7.0, b.w, b.h + 14.0), Bot::Ir)); }
+        let (cx, cy) = (q.x + q.w / 2.0, yb + 28.0);
+        self.botao(u, cx - 60.0, cy, ic::VOLTA, 19.0, Bot::Ant, bots);
+        self.botao(u, cx, cy, if f.est == Est::Toca { ic::PAUSE } else { ic::PLAY }, 24.0, Bot::Tocar, bots);
+        self.botao(u, cx + 60.0, cy, ic::AVANCA, 19.0, Bot::Prox, bots);
+    }
+    /// Verso atual em destaque, com os vizinhos rolando atras.
+    fn letra(&self, u: &mut Ui, q: R) {
+        u.recortar(q);
+        let (v, l) = (self.i.rol.v, &self.i.fx.letra);
+        for k in (v as i32 - 2).max(0)..(v as i32 + 4).min(l.len() as i32) {
+            let d = k as f32 - v;
+            let p = (1.0 - d.abs()).max(0.0);
+            let a = (0.30 + 0.70 * p - (d.abs() - 1.0).max(0.0) * 0.22).max(0.0);
+            let t = &l[k as usize].1;
+            u.txt(r(q.x, q.y + q.h / 2.0 - 13.0 + d * 26.0, q.w, 26.0), if t.is_empty() { "♪" } else { t }, 13.0 + (2.0 * p).round(), 600, self.b(255.0 * a), Al::C);
+        }
+        u.soltar();
+    }
+    fn clima(&self, u: &mut Ui, q: R) {
+        let (x, y) = (q.x + 24.0, q.y + 26.0);
+        let Some(t) = &self.i.tempo else { u.txt(r(x, y, 280.0, 50.0), "Buscando o clima...", 13.0, 500, self.b(150.0), Al::E); return };
+        u.txt(r(x, y - 2.0, 210.0, 20.0), t.cidade.split(',').next().unwrap_or(""), 14.0, 600, self.b(255.0), Al::E);
+        u.txt(r(x, y + 18.0, 210.0, 18.0), t.desc, 12.0, 500, self.b(150.0), Al::E);
+        u.txt(r(q.x + q.w - 124.0, y - 6.0, 100.0, 44.0), &t.temp, 36.0, 500, self.b(255.0), Al::D);
+        let l = (q.w - 48.0) / t.horas.len().max(1) as f32;
+        for (k, (h, g, i)) in t.horas.iter().enumerate() { let a = r(x + k as f32 * l, y + 48.0, l, 15.0); u.txt(a, h, 10.0, 500, self.b(130.0), Al::C); u.ico(a.x + l / 2.0, y + 73.0, 18.0, *i, self.b(230.0)); u.txt(r(a.x, a.y + 36.0, l, 15.0), g, 11.0, 600, self.b(255.0), Al::C); }
+    }
+    fn calendario(&self, u: &mut Ui, q: R) {
+        let d = unsafe { GetLocalTime() };
+        let (x, y, l) = (q.x + 22.0, q.y + 22.0, (q.w - 44.0) / 7.0);
+        let m = MESES[(d.wMonth as usize).clamp(1, 12) - 1];
+        u.txt(r(x + 6.0, y, 200.0, 20.0), &format!("{}{} {}", m[..1].to_uppercase(), &m[1..], d.wYear), 14.0, 600, self.b(255.0), Al::E);
+        for (k, s) in ["D", "S", "T", "Q", "Q", "S", "S"].iter().enumerate() { u.txt(r(x + k as f32 * l, y + 27.0, l, 14.0), s, 10.0, 600, self.b(110.0), Al::C); }
+        let bi = d.wYear % 4 == 0 && d.wYear % 100 != 0 || d.wYear % 400 == 0;
+        let dias = match d.wMonth { 2 => if bi { 29 } else { 28 }, 4 | 6 | 9 | 11 => 30, _ => 31 };
+        let ini = (d.wDayOfWeek as i32 - (d.wDay as i32 - 1)).rem_euclid(7);
+        for n in 1..=dias { let k = ini + n - 1; let (c, s) = ((k % 7) as f32, (k / 7) as f32); let a = r(x + c * l, y + 45.0 + s * 23.5, l, 22.0); let hoje = n == d.wDay as i32; if hoje { u.bola(a.x + l / 2.0, a.y + 11.0, 11.0, Cor(acento(), self.op)); } u.txt(a, &n.to_string(), 12.0, if hoje { 600 } else { 500 }, self.b(if hoje { 255.0 } else if c == 0.0 || c == 6.0 { 130.0 } else { 215.0 }), Al::C); }
+    }
+    fn sistema(&self, u: &mut Ui, q: R) {
+        let (n, y) = (self.uso, q.y + 54.0);
+        for (k, (t, v, c)) in [("CPU", n.cpu, 0x0a84ff), ("RAM", n.ram, 0x30d158), ("Disco", n.disco, 0xff9f0a)].into_iter().enumerate() { let x = q.x + 50.0 + k as f32 * 70.0; u.anel(x, y, 21.0, 4.5, v / 100.0, Cor(c, self.op)); u.txt(r(x - 21.0, y - 21.0, 42.0, 42.0), &format!("{v:.0}"), 12.0, 600, self.b(255.0), Al::C); u.txt(r(x - 35.0, y + 27.0, 70.0, 16.0), t, 11.0, 500, self.b(150.0), Al::C); }
+        let x = q.x + q.w - 104.0;
+        for (k, (i, v)) in [(ic::DESCE, n.desce), (ic::SOBE, n.sobe)].into_iter().enumerate() { let y = y - 8.0 + k as f32 * 24.0; u.ico(x + 6.0, y, 12.0, i, self.b(130.0)); u.txt(r(x + 18.0, y - 9.0, 82.0, 18.0), &vel(v), 12.0, 600, self.b(255.0), Al::E); }
+    }
+}
