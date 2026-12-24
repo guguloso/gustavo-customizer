@@ -75,7 +75,7 @@ fn privilegio(n: &str) -> bool {
 }
 
 /// Programas do Windows e os que travam tudo se perderem a memoria de repente.
-const FICA: &[&str] = &["system", "registry", "memory compression", "smss", "csrss", "wininit", "winlogon", "services", "lsass", "svchost", "dwm", "explorer", "audiodg", "fontdrvhost", "sihost", "ctfmon", "taskhostw", "runtimebroker", "startmenuexperiencehost", "shellexperiencehost", "searchhost", "searchapp", "textinputhost", "msmpeng", "conhost", "gustavocustomizer", "raycast", "obs64", "audiorelay", "voicemeeter", "nvcontainer", "amdrssrcext", "radeonsoftware"];
+const FICA: &[&str] = &["system", "registry", "memory compression", "smss", "csrss", "wininit", "winlogon", "services", "lsass", "svchost", "dwm", "explorer", "audiodg", "fontdrvhost", "sihost", "ctfmon", "taskhostw", "runtimebroker", "startmenuexperiencehost", "shellexperiencehost", "searchhost", "searchapp", "textinputhost", "msmpeng", "conhost", "gustavocustomizer", "raycast", "spotify", "obs64", "audiorelay", "voicemeeter", "nvcontainer", "amdrssrcext", "radeonsoftware"];
 fn tempo(h: HANDLE) -> u64 { let (mut a, mut b, mut k, mut u) = (FILETIME::default(), FILETIME::default(), FILETIME::default(), FILETIME::default()); let v = |f: FILETIME| (f.dwHighDateTime as u64) << 32 | f.dwLowDateTime as u64; if unsafe { GetProcessTimes(h, &mut a, &mut b, &mut k, &mut u) }.is_ok() { v(k) + v(u) } else { 0 } }
 /// Limpeza leve: encolhe so programa grande que esta parado no fundo, um de cada vez, e joga fora as copias menos usadas do disco.
 /// Encolher tudo e esvaziar a reserva inteira, como antes, obriga o Windows a reler cada programa do disco: o PC trava e volta lento.

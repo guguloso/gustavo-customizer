@@ -115,7 +115,7 @@ impl Sel {
         }
         let (t, s) = match self.l.get(self.i) {
             None => ("Nenhum papel de parede ainda".to_string(), "Adicione em Gustavo Customizer > Papel de parede".to_string()),
-            Some(p) => (p.nome.clone(), if !self.msg.is_empty() { self.msg.clone() } else if p.id == papel::LIVRE { "Sem papel animado, só o fundo do Windows".into() } else { match p.tipo { Tipo::Cena => if p.arq.to_string_lossy() == papel::atual() { "Aperte O para personalizar".into() } else { "Cena animada".into() }, Tipo::Pagina => "Abre no Wallpaper Engine".into(), _ if p.we => "Wallpaper Engine".into(), Tipo::Video => "Vídeo".into(), _ => "Imagem".to_string() } }),
+            Some(p) => (p.nome.clone(), if !self.msg.is_empty() { self.msg.clone() } else if p.id == papel::LIVRE { "Sem papel animado, só o fundo do Windows".into() } else { match p.tipo { Tipo::Cena => if p.arq.to_string_lossy() == papel::atual() { "Aperte O para personalizar".into() } else { "Cena animada".into() }, Tipo::Pagina => if p.arq.to_string_lossy() == papel::atual() { "Aperte O para personalizar".into() } else { "Página animada".into() }, _ if p.we => "Wallpaper Engine".into(), Tipo::Video => "Vídeo".into(), _ => "Imagem".to_string() } }),
         };
         u.txt(r(w / 2.0 - 320.0, a - 62.0, 640.0, 24.0), &t, 15.0, 600, Cor(BR, 0.97 * ab.min(1.0)), Al::C);
         u.txt(r(w / 2.0 - 320.0, a - 39.0, 640.0, 18.0), &s, 12.0, 500, Cor(if self.msg.is_empty() { BR } else { AMARELO }, 0.65 * ab.min(1.0)), Al::C);

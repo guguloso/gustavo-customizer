@@ -367,10 +367,38 @@ impl Ui {
         }
         true
     }
+    /// Animacao que comeca toda escura: monta os quadros ate aparecer alguma coisa. `None`: o primeiro ja serve.
+    fn animada(&self, d: &IWICBitmapDecoder) -> Option<ID2D1Bitmap> {
+        unsafe {
+            let ler = |k: u32| -> Option<(Vec<u8>, usize, usize, IWICBitmapFrameDecode)> {
+                let f = d.GetFrame(k).ok()?;
+                let c = self.wic.CreateFormatConverter().ok()?;
+                c.Initialize(&f, &GUID_WICPixelFormat32bppBGRA, WICBitmapDitherTypeNone, None, 0.0, WICBitmapPaletteTypeCustom).ok()?;
+                let (mut w, mut h) = (0, 0);
+                c.GetSize(&mut w, &mut h).ok()?;
+                if w == 0 || h == 0 || w > 2000 || h > 2000 { return None; }
+                let mut p = vec![0u8; (w * h * 4) as usize];
+                c.CopyPixels(std::ptr::null(), w * 4, &mut p).ok()?;
+                Some((p, w as usize, h as usize, f))
+            };
+            let luz = |p: &[u8]| p.chunks_exact(4).step_by(7).map(|c| if c[3] == 0 { 0 } else { c[0].max(c[1]).max(c[2]) as u64 }).sum::<u64>() / (p.len() as u64 / 28).max(1);
+            let (mut tela, w, h, _) = ler(0)?;
+            if luz(&tela) > 14 { return None; }
+            for k in 1..d.GetFrameCount().ok()?.min(200) {
+                let Some((p, a, b, f)) = ler(k) else { continue };
+                let onde = |n: windows::core::PCWSTR| -> usize { (|| { let mut v = Default::default(); f.GetMetadataQueryReader().ok()?.GetMetadataByName(n, &mut v).ok()?; u32::try_from(&v).ok().or_else(|| u16::try_from(&v).ok().map(|x| x as u32)) })().unwrap_or(0) as usize };
+                let (x, y) = if (a, b) == (w, h) { (0, 0) } else { (onde(windows::core::w!("/imgdesc/Left")), onde(windows::core::w!("/imgdesc/Top"))) };
+                for j in 0..b.min(h.saturating_sub(y)) { for i in 0..a.min(w.saturating_sub(x)) { let o = (j * a + i) * 4; if p[o + 3] > 0 { let t = ((j + y) * w + i + x) * 4; tela[t..t + 4].copy_from_slice(&p[o..o + 4]); } } }
+                if luz(&tela) > 40 { return self.de_pontos(&tela, w as i32, h as i32); }
+            }
+            None
+        }
+    }
     fn abrir(&self, arq: &str) -> Result<ID2D1Bitmap> {
         unsafe {
             let d = self.wic.CreateDecoderFromFilename(&HSTRING::from(arq), None, GENERIC_READ, WICDecodeMetadataCacheOnDemand)?;
             let f = d.GetFrame(0)?;
+            if d.GetFrameCount().unwrap_or(1) > 1 { if let Some(b) = self.animada(&d) { return Ok(b); } }
             let (mut w, mut h) = (0, 0);
             f.GetSize(&mut w, &mut h)?;
             let e = (self.lim / w as f32).min(1.0);
@@ -425,6 +453,13 @@ impl Ui {
         let mut b = [0u16; 2];
         let s: &[u16] = i.encode_utf16(&mut b);
         unsafe { if let Ok(l) = self.dw.CreateTextLayout(s, &f, tam * 2.0, tam * 2.0) { let _ = l.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER); self.t().DrawTextLayout(windows_numerics::Vector2 { X: x - tam, Y: y - tam }, &l, self.p(c), D2D1_DRAW_TEXT_OPTIONS_NONE) } }
+    }
+    /// No ponto exato, sem o arredondamento do texto: para icone dentro de circulo.
+    pub fn ico_c(&mut self, x: f32, y: f32, tam: f32, i: char, c: Cor) {
+        let f = self.formato(tam, 400, Al::C, true);
+        let mut b = [0u16; 2];
+        let s: &[u16] = i.encode_utf16(&mut b);
+        unsafe { if let Ok(l) = self.dw.CreateTextLayout(s, &f, tam * 2.0, tam * 2.0) { let _ = l.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER); self.t().DrawTextLayout(windows_numerics::Vector2 { X: x - tam, Y: y - tam }, &l, self.p(c), D2D1_DRAW_TEXT_OPTIONS_NO_SNAP) } }
     }
 
     // pecas ---------------------------------------------------

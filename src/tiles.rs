@@ -152,7 +152,7 @@ impl Tiles {
             let (a, z, ink, som) = cores(est, tin, c1, c2, if e == ":lixeira" { 0x5f6673 } else if luz(c1) > 0.9 { 0x3a3d45 } else { W });
             return ladrilho(u, tm, a, z, som, false, |u, q| u.ico(q.x + q.w / 2.0, q.y + q.h / 2.0, q.w * 0.58, s, Cor(ink, 1.0)));
         }
-        let f = if let Some(a) = img { u.abrir_pontos(Some(a), &[]) } else if pronta.is_some() { pronta } else if e.is_empty() { win::icone_arquivo(lnk) } else { win::icone(e, 256).or_else(|| win::icone_arquivo(if lnk.is_empty() { e } else { lnk })) };
+        let f = if let Some(a) = img { u.abrir_pontos(Some(a), &[]) } else if pronta.is_some() { pronta } else if lnk.starts_with("shell:") || lnk.to_lowercase().ends_with(".url") { win::desenho_de(lnk).or_else(|| win::icone_arquivo(lnk)) } else if e.is_empty() { win::icone_arquivo(lnk) } else { win::icone(e, 256).or_else(|| win::icone_arquivo(if lnk.is_empty() { e } else { lnk })) };
         let Some((f, (cx, cheio, lum))) = f.and_then(|f| caixa(&f).map(|c| (f, c))) else {
             let (a, z, ink, som) = cores(est, tin, 0x8a93a6, 0x565e70, W);
             let l = nome.chars().chain(b.chars()).next().unwrap_or('?').to_uppercase().to_string();

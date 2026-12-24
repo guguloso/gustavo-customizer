@@ -826,8 +826,7 @@ fn boneco(b: &Mdl, sk: &[M4]) -> Vec<Vx> {
 }
 /// Da para desenhar aqui? As cenas em 3D de verdade ainda ficam com o Wallpaper Engine.
 pub fn serve(dir: &Path) -> bool {
-    let Ok(f) = Fonte::abrir(dir, None) else { return false };
-    f.json("scene.json").or_else(|| f.json("gifscene.json")).is_some_and(|s| !s["general"]["orthogonalprojection"].is_null() && !s["objects"].as_array().is_some_and(|o| o.iter().any(|o| o["model"].is_string())))
+    crate::we::so_cena(dir).is_some_and(|s| !s["general"]["orthogonalprojection"].is_null() && !s["objects"].as_array().is_some_and(|o| o.iter().any(|o| o["model"].is_string())))
 }
 /// Cria a placa de video: a de verdade ou, sem ela, a simulada pelo Windows.
 pub fn placa() -> Result<Rc<Gpu>, String> {

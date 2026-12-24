@@ -150,6 +150,7 @@ fn por_no_windows(p: &Path) -> Result<(), String> {
 /// Comando simples para o Wallpaper Engine: play, pause, stop, mute, unmute.
 pub fn mandar(c: &str) { if aberto("wallpaper64") || aberto("wallpaper32") { deles(&["-control", c]); } }
 /// O papel escolhido e do Wallpaper Engine, mas ele nao abriu com o Windows.
+pub fn usa_we() -> bool { regras::ler()["usa_we"] == true }
 pub fn acordar_we() { if !aberto("wallpaper64") && !aberto("wallpaper32") { deles(&["-control", "openWallpaper", "-file", &atual()]); } }
 pub fn deles(a: &[&str]) -> bool { motor_deles().is_some_and(|e| std::process::Command::new(e).args(a).spawn().is_ok()) }
 pub fn aberto(nome: &str) -> bool { crate::memoria::processos().iter().any(|p| p.1.eq_ignore_ascii_case(nome)) }
@@ -159,8 +160,12 @@ pub fn aplicar(p: &Papel) -> Result<(), String> {
     let e = estado();
     if e.get("original").is_none() { gravar("original", json!(reg::sz(reg::Raiz::U, r"Control Panel\Desktop", "WallPaper").unwrap_or_default())); }
     let cena = p.tipo == Tipo::Cena && p.arq.parent().is_some_and(crate::cena::serve);
-    let tipo = if cena { "cena" } else if matches!(p.tipo, Tipo::Cena | Tipo::Pagina) {
-        if !deles(&["-control", "openWallpaper", "-file", &p.arq.to_string_lossy()]) { return Err("páginas web e cenas 3D ainda precisam do Wallpaper Engine instalado".into()); }
+    let tipo = if cena { "cena" } else if p.tipo == Tipo::Pagina {
+        if !crate::pagina::tem() { return Err("falta o WebView2 da Microsoft neste Windows. Ele é grátis e desenha as páginas".into()); }
+        "pagina"
+    } else if p.tipo == Tipo::Cena {
+        if !usa_we() { return Err("essa cena é 3D e o nosso motor ainda não desenha".into()); }
+        if !deles(&["-control", "openWallpaper", "-file", &p.arq.to_string_lossy()]) { return Err("o Wallpaper Engine não está instalado".into()); }
         "we"
     } else {
         if !p.arq.is_file() { return Err("o arquivo não está mais lá".into()); }
@@ -177,7 +182,7 @@ pub fn aplicar(p: &Papel) -> Result<(), String> {
     Ok(())
 }
 pub fn ligar_motor() {
-    if estado().get("tipo").and_then(|v| v.as_str()).is_none_or(|t| t != "video" && t != "cena") { return; }
+    if estado().get("tipo").and_then(|v| v.as_str()).is_none_or(|t| t != "video" && t != "cena" && t != "pagina") { return; }
     if unsafe { OpenMutexW(SYNCHRONIZATION_SYNCHRONIZE, false, w!("VisualClean_papel")).map(|h| { let _ = CloseHandle(h); }).is_ok() } { return; }
     if let Ok(e) = std::env::current_exe() { let _ = std::process::Command::new(e).arg("--motor").spawn(); }
 }
@@ -246,7 +251,6 @@ fn importar_cena(o: &Path) -> Result<Papel, String> {
         if !d.join("project.json").is_file() { std::fs::write(d.join("project.json"), json!({ "title": raiz, "type": "scene", "file": "scene.json" }).to_string()).map_err(er)?; }
         let p = projeto(&d).ok_or("isso não parece um papel de parede")?;
         if p.tipo == Tipo::Cena && !crate::cena::serve(&d) { return Err("essa cena é 3D ou está incompleta, o motor próprio ainda não abre".into()); }
-        if p.tipo == Tipo::Pagina && motor_deles().is_none() { return Err("esse é uma página web, e só cenas, vídeos e fotos abrem aqui".into()); }
         Ok(Papel { we: false, id: String::new(), ..p })
     })();
     if r.is_err() { let _ = std::fs::remove_dir_all(&d); }
@@ -369,7 +373,6 @@ pub fn attr(tag: &str, k: &str) -> Option<String> { let i = tag.find(&format!("{
 fn meta(h: &str, p: &str) -> Option<String> { h.split("<meta").skip(1).filter_map(|t| t.split('>').next()).find(|t| attr(t, "property").or(attr(t, "name")).as_deref() == Some(p)).and_then(|t| attr(t, "content")).filter(|s| !s.is_empty()) }
 fn fonte(h: &str) -> Option<String> { h.split(['<']).filter(|t| t.starts_with("source") || t.starts_with("video")).filter_map(|t| t.split('>').next()).filter_map(|t| attr(t, "src")).find(|u| u.contains(".mp4") || u.contains(".webm")) }
 
-pub fn abrir_we() { unsafe { windows::Win32::UI::Shell::ShellExecuteW(None, w!("open"), w!("steam://rungameid/431960"), None, None, SW_SHOWNORMAL); } }
 /// Espera a Steam terminar de baixar o item (ate 15 minutos).
 pub fn esperar_steam(i: &str) -> Option<Papel> {
     for _ in 0..450 {
@@ -434,7 +437,7 @@ pub fn coberto(q: &RECT) -> bool {
         let mut b = [0u16; 64];
         let n = GetClassNameW(f, &mut b) as usize;
         let c = String::from_utf16_lossy(&b[..n]);
-        if ["Progman", "WorkerW", "Shell_TrayWnd", "VisualCleanSeletor", "VisualCleanCena", "VisualCleanPapel", "VisualCleanClipe", "VisualCleanFoto"].contains(&c.as_str()) { return false; }
+        if ["Progman", "WorkerW", "Shell_TrayWnd", "VisualCleanSeletor", "VisualCleanCena", "VisualCleanPagina", "VisualCleanPapel", "VisualCleanClipe", "VisualCleanFoto"].contains(&c.as_str()) { return false; }
         let mut r = RECT::default();
         let _ = GetWindowRect(f, &mut r);
         let m = (r.left.max(q.left), r.top.max(q.top), r.right.min(q.right), r.bottom.min(q.bottom));
@@ -452,7 +455,7 @@ pub fn motor() {
         if GetLastError() == ERROR_ALREADY_EXISTS { return; }
         let _ = windows::Win32::UI::HiDpi::SetProcessDpiAwarenessContext(windows::Win32::UI::HiDpi::DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-        loop { if match estado()["tipo"].as_str() { Some("video") => motor_video(), Some("cena") => crate::palco::rodar(), _ => true } { break; } }
+        loop { if match estado()["tipo"].as_str() { Some("video") => motor_video(), Some("cena") => crate::palco::rodar(), Some("pagina") => crate::pagina::rodar(), _ => true } { break; } }
         limpar_velhas();
     }
 }
@@ -525,20 +528,30 @@ fn foto_na_camada(arq: &Path) -> windows::core::Result<()> {
         }
     }
 }
-/// Cena que estava com o Wallpaper Engine e o nosso motor sabe desenhar: passa para ca.
+/// Papel que estava com o Wallpaper Engine: passa para o nosso motor. O deles so continua se a pessoa ligou essa opcao.
 pub fn assumir() {
     let e = estado();
     let a = e["arq"].as_str().unwrap_or("").to_string();
-    if e["tipo"] == "we" && e["fica_we"] != true && a.ends_with("project.json") && projeto(Path::new(&a).parent().unwrap_or(Path::new(""))).is_some_and(|p| p.tipo == Tipo::Cena) && Path::new(&a).parent().is_some_and(crate::cena::serve) {
-        gravar("tipo", json!("cena"));
-        if aberto("wallpaper64") || aberto("wallpaper32") { deles(&["-control", "closeWallpaper"]); }
-        ligar_motor();
-    }
+    if e["tipo"] != "we" { return; }
+    let d = Path::new(&a).parent().unwrap_or(Path::new("")).to_path_buf();
+    let t = match projeto(&d).map(|p| p.tipo) { Some(Tipo::Pagina) if crate::pagina::tem() => "pagina", Some(Tipo::Cena) if crate::cena::serve(&d) && (e["fica_we"] != true || !usa_we()) => "cena", _ if usa_we() => return, _ => "imagem" };
+    anotar(&format!("papel do Wallpaper Engine agora e nosso: {t}"));
+    gravar_tudo(&[("tipo", json!(t)), ("fica_we", json!(false))]);
+    if aberto("wallpaper64") || aberto("wallpaper32") { deles(&["-control", "closeWallpaper"]); }
+    ligar_motor();
 }
-/// Quando o nosso motor nao da conta, o Wallpaper Engine assume.
-pub fn reserva(arq: &str) { if crate::camada::modo() { return gravar("tipo", json!("erro")); } if atual() != arq { return; } gravar("fica_we", json!(true)); if deles(&["-control", "openWallpaper", "-file", arq]) { gravar("tipo", json!("we")); } else { gravar("tipo", json!("imagem")); } }
+/// O nosso motor nao deu conta. Fica a ultima imagem parada; o Wallpaper Engine so entra se a pessoa ligou essa opcao.
+pub fn reserva(arq: &str) {
+    if crate::camada::modo() { return gravar("tipo", json!("erro")); }
+    if atual() != arq { return; }
+    if usa_we() { gravar("fica_we", json!(true)); if deles(&["-control", "openWallpaper", "-file", arq]) { return gravar("tipo", json!("we")); } }
+    gravar("tipo", json!("imagem"));
+    let _ = std::fs::write(dados().join("recado.txt"), "Esse papel não abriu. Escolha outro");
+}
 /// Guarda um quadro da cena como papel parado do Windows: aparece ao ligar o PC e quando o motor para.
 pub fn parado_da_cena(w: usize, h: usize, px: Vec<u8>) { if crate::camada::modo() { return; } std::thread::spawn(move || { let d = dados().join("papel-parado.bmp"); if bmp(&d, w, h, &px).is_ok() { let _ = por_no_windows(&d); } }); }
+/// Igual, a partir de uma imagem ja salva.
+pub fn parado_do_arquivo(o: &Path) { unsafe { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); } let d = dados().join("papel-parado.bmp"); match converter(o, &d) { Ok(()) => { let _ = por_no_windows(&d); } Err(e) => anotar(&format!("foto da pagina: {}", e.message())) } let _ = std::fs::remove_file(o); }
 fn motor_video() -> bool {
     let mut sair = false;
     unsafe {
@@ -570,7 +583,7 @@ fn motor_video() -> bool {
                 if q != lido || mudou_tela || caiu {
                     lido = q;
                     let e = estado();
-                    if e["tipo"] != "video" { if e["tipo"] == "cena" { for t in ts.drain(..) { guardar_velha(t); } } break; }
+                    if e["tipo"] != "video" { if matches!(e["tipo"].as_str(), Some("cena" | "pagina")) { for t in ts.drain(..) { guardar_velha(t); } } break; }
                     pausado = e["pausado"] == true;
                     let novo = e["arq"].as_str().unwrap_or("").to_string();
                     if (novo != arq || mudou_tela || caiu) && !livre {

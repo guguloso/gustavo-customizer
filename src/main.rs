@@ -3,7 +3,7 @@ mod acoes; mod atualiza; mod janelinha; mod oficina; mod alttab; mod ajustes; mo
 mod visual;
 mod yt;
 mod loja;
-mod tocador; mod captura; mod casca; mod cena; mod clipe; mod dock; mod energia; mod fundo; mod gravador; mod hub; mod ic; mod ilha; mod instala; mod janelas; mod memoria; mod mesa; mod midia; mod musicas; mod monitores; mod msi; mod paginas; mod paineis; mod palco; mod papel; mod particulas; mod pc; mod programas; mod quedas; mod raycast; mod reg; mod regras; mod script; mod seletor; mod shader; mod som; mod sons; mod tarefas; mod terminal; mod texto; mod tiles; mod topo; mod video; mod we; mod win; mod ui;
+mod tocador; mod captura; mod casca; mod cena; mod clipe; mod dock; mod energia; mod fundo; mod gravador; mod hub; mod ic; mod ilha; mod instala; mod janelas; mod memoria; mod mesa; mod midia; mod musicas; mod monitores; mod msi; mod paginas; mod paineis; mod appinfo; mod central; mod pagina; mod palco; mod papel; mod particulas; mod pc; mod programas; mod quedas; mod raycast; mod reg; mod regras; mod script; mod seletor; mod shader; mod som; mod sons; mod tarefas; mod terminal; mod texto; mod tiles; mod topo; mod video; mod we; mod win; mod ui;
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::time::Instant;
 use ui::*;
@@ -179,6 +179,7 @@ extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
 
 /// Sem janela: confere leitura, aplicar e desfazer. Usado nos testes.
 fn teste(a: &[String]) {
+    #[cfg(feature = "teste")] if a.get(1).is_some_and(|s| s == "apps") { return appinfo::prova(&a[2]); }
     if a.get(1).is_some_and(|s| s == "link") { // --teste link saida link...
         let mut o = String::new();
         for l in &a[3..] { o += &format!("{l}\n   {}\n", match papel::do_link(l, &|_, _| ()) { Ok(papel::Pedido::Pronto(p)) => format!("{p:?} usar {:?}", papel::aplicar(&p)), Ok(papel::Pedido::Steam(i)) => format!("steam {i}"), Err(e) => format!("erro: {e}") }); }

@@ -7,15 +7,17 @@ use std::io::{BufRead, Write};
 use std::path::PathBuf;
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::{mpsc::{channel, Receiver, RecvTimeoutError, Sender}, Arc, Mutex, OnceLock};
+use std::sync::atomic::{AtomicU8, Ordering::SeqCst};
 use std::time::Duration;
+use windows::Foundation::TypedEventHandler;
 use windows::Media::Control::*;
 use windows::Win32::System::SystemInformation::GetSystemTimePreciseAsFileTime;
 
 #[derive(Clone, Copy, PartialEq, Debug, Default)] pub enum Est { #[default] Nada, Pausa, Toca }
 #[derive(Clone, Default)]
-pub struct Faixa { pub est: Est, pub titulo: String, pub artista: String, pub capa: Option<Arc<Vec<u8>>>, pub dur: f64, base: f64, quando: f64, pub letra: Arc<Vec<(f64, String)>> }
+pub struct Faixa { pub est: Est, pub titulo: String, pub artista: String, pub capa: Option<Arc<Vec<u8>>>, pub dur: f64, base: f64, quando: f64, pub preso: bool, pub letra: Arc<Vec<(f64, String)>> }
 impl Faixa {
-    pub fn pos(&self) -> f64 { let p = if self.est == Est::Toca { self.base + agora() - self.quando } else { self.base }; if self.dur > 0.0 { p.clamp(0.0, self.dur) } else { p.max(0.0) } }
+    pub fn pos(&self) -> f64 { let p = if self.est == Est::Toca && !self.preso { self.base + agora() - self.quando } else { self.base }; if self.dur > 0.0 { p.clamp(0.0, self.dur) } else { p.max(0.0) } }
     /// Verso de agora: indice ou -1.
     pub fn linha(&self) -> i32 { let p = self.pos() + 0.3; self.letra.iter().take_while(|l| l.0 <= p).count() as i32 - 1 }
 }
@@ -70,13 +72,67 @@ fn buscar(artista: &str, titulo: &str, dur: f64) -> Option<Vec<(f64, String)>> {
     ok.then(Vec::new)
 }
 fn agora_win() -> i64 { let f = unsafe { GetSystemTimePreciseAsFileTime() }; ((f.dwHighDateTime as i64) << 32) | f.dwLowDateTime as i64 }
+/// Espera a resposta do player sem ficar preso se ele travou.
+macro_rules! espera { ($op:expr) => {{ let t = agora(); $op.and_then(|o| loop { if o.Status()?.0 != 0 { break o.GetResults(); } if agora() - t > 1.5 { let _ = o.Cancel(); break Err(windows::core::Error::empty()); } std::thread::sleep(Duration::from_millis(4)); }) }} }
+type Sess = GlobalSystemMediaTransportControlsSession;
+const PROPS: u8 = 1; const ESTADO: u8 = 2; const TEMPO: u8 = 4; const TROCA: u8 = 8;
+/// Um player acompanhado pelos avisos dele: so se pergunta alguma coisa quando ele diz que mudou.
+struct Seguido { s: Sess, id: String, t: [i64; 3] }
+impl Seguido {
+    fn novo(s: Sess, b: &Arc<AtomicU8>) -> Seguido {
+        let (x, y, z) = (b.clone(), b.clone(), b.clone());
+        let t = [s.MediaPropertiesChanged(&TypedEventHandler::new(move |_, _| { x.fetch_or(PROPS, SeqCst); Ok(()) })).unwrap_or(0), s.PlaybackInfoChanged(&TypedEventHandler::new(move |_, _| { y.fetch_or(ESTADO, SeqCst); Ok(()) })).unwrap_or(0), s.TimelinePropertiesChanged(&TypedEventHandler::new(move |_, _| { z.fetch_or(TEMPO, SeqCst); Ok(()) })).unwrap_or(0)];
+        b.fetch_or(PROPS | ESTADO | TEMPO, SeqCst);
+        Seguido { id: s.SourceAppUserModelId().map(|i| i.to_string()).unwrap_or_default(), s, t }
+    }
+}
+impl Drop for Seguido { fn drop(&mut self) { let _ = self.s.RemoveMediaPropertiesChanged(self.t[0]); let _ = self.s.RemovePlaybackInfoChanged(self.t[1]); let _ = self.s.RemoveTimelinePropertiesChanged(self.t[2]); } }
+fn estado(s: &Sess) -> Est { match s.GetPlaybackInfo().and_then(|i| i.PlaybackStatus()).map_or(0, |s| s.0) { 4 => Est::Toca, 5 => Est::Pausa, _ => Est::Nada } }
+/// Qual player seguir: fica no mesmo enquanto ele toca; senao, o que estiver tocando; senao, o que o Windows aponta.
+fn escolher(g: &GlobalSystemMediaTransportControlsSessionManager, a: Option<&Seguido>) -> Option<Sess> {
+    let l: Vec<Sess> = g.GetSessions().map(|v| v.into_iter().collect()).unwrap_or_default();
+    let id = |s: &Sess| s.SourceAppUserModelId().map(|i| i.to_string()).unwrap_or_default();
+    if let Some(a) = a { if let Some(s) = l.iter().find(|s| id(s) == a.id && estado(s) == Est::Toca) { return Some(s.clone()); } }
+    let w = g.GetCurrentSession().ok();
+    if w.as_ref().is_some_and(|s| estado(s) == Est::Toca) { return w; }
+    l.iter().find(|s| estado(s) == Est::Toca).cloned().or(w)
+}
+/// Ouve se o Spotify esta mesmo fazendo som, pelo misturador do Windows.
+#[derive(Default)] struct Medidor { l: Vec<(windows::Win32::Media::Audio::Endpoints::IAudioMeterInformation, windows::Win32::Media::Audio::ISimpleAudioVolume)>, quando: f64 }
+impl Medidor {
+    fn ouve(&mut self) -> bool {
+        use windows::Win32::{Media::Audio::*, System::Com::*};
+        use windows::core::Interface;
+        if self.l.is_empty() || agora() - self.quando > 12.0 {
+            self.quando = agora(); self.l.clear();
+            let _ = (|| -> windows::core::Result<()> { unsafe {
+                let en: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
+                let ds = en.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE)?;
+                for k in 0..ds.GetCount()? {
+                    let Ok(m) = ds.Item(k)?.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None) else { continue };
+                    let l = m.GetSessionEnumerator()?;
+                    for i in 0..l.GetCount()? { let Ok(c) = l.GetSession(i).and_then(|c| c.cast::<IAudioSessionControl2>()) else { continue }; if crate::win::exe_pid(c.GetProcessId().unwrap_or(0)).to_lowercase().contains("spotify") { if let (Ok(a), Ok(b)) = (c.cast(), c.cast()) { self.l.push((a, b)); } } }
+                }
+                Ok(())
+            } })();
+        }
+        self.l.iter().any(|(m, v)| unsafe { m.GetPeakValue().is_ok_and(|p| p > 0.00005) || v.GetMute().is_ok_and(|m| m.as_bool()) || v.GetMasterVolume().is_ok_and(|v| v < 0.001) }) // mudo de proposito nao conta como travado
+    }
+}
+/// Registro curto do que o player fez e do que foi pedido a ele.
+fn nota(s: &str) {
+    let p = crate::ajustes::dados().join("musica.log");
+    if std::fs::metadata(&p).is_ok_and(|m| m.len() > 60_000) { let _ = std::fs::remove_file(&p); }
+    let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(p) { let _ = writeln!(f, "{:02}/{:02} {:02}:{:02}:{:02} {s}", t.wDay, t.wMonth, t.wHour, t.wMinute, t.wSecond); }
+}
 fn capa(p: &GlobalSystemMediaTransportControlsSessionMediaProperties) -> Option<Vec<u8>> {
     use windows::Storage::Streams::*;
-    let s = p.Thumbnail().ok()?.OpenReadAsync().ok()?.get().ok()?;
+    let s = espera!(p.Thumbnail().ok()?.OpenReadAsync()).ok()?;
     let n = s.Size().ok()? as u32;
     if n == 0 || n > 20 << 20 { return None; }
     let r = DataReader::CreateDataReader(&s.GetInputStreamAt(0).ok()?).ok()?;
-    r.LoadAsync(n).ok()?.get().ok()?;
+    espera!(r.LoadAsync(n)).ok()?;
     let mut b = vec![0u8; n as usize];
     r.ReadBytes(&mut b).ok()?;
     Some(b)
@@ -95,7 +151,7 @@ pub fn ligar() {
 fn fingir(t: &str, rx: &Receiver<Cmd>) {
     if let Some(q) = t.strip_prefix('@') { return fingir_de(q, rx); }
     let p: Vec<&str> = t.split('|').collect();
-    let mut f = Faixa { est: Est::Toca, titulo: p[0].into(), artista: p[1].into(), capa: std::fs::read(p[2]).ok().map(Arc::new), dur: 187.0, base: 41.0, quando: agora(), letra: Arc::new((0..60).map(|k| (k as f64 * 3.0, format!("Verso de teste numero {k} da letra"))).collect()) };
+    let mut f = Faixa { est: Est::Toca, titulo: p[0].into(), artista: p[1].into(), capa: std::fs::read(p[2]).ok().map(Arc::new), dur: 187.0, base: 41.0, quando: agora(), preso: false, letra: Arc::new((0..60).map(|k| (k as f64 * 3.0, format!("Verso de teste numero {k} da letra"))).collect()) };
     std::thread::sleep(Duration::from_secs(3));
     let c = crate::ic::SOL;
     avisar(Ev::Clima(Box::new(crate::monitores::Tempo { cidade: "São Paulo".into(), temp: "24°".into(), desc: "Poucas nuvens", icone: c, horas: (0..5).map(|h| (format!("{}h", 14 + h), format!("{}°", 24 - h), c)).collect() })));
@@ -119,61 +175,116 @@ fn fingir_de(q: &str, rx: &Receiver<Cmd>) {
         avisar(Ev::Andou);
     }
 }
-fn por(n: Faixa) -> bool { let mut f = F.lock().unwrap(); let v = f.as_ref(); let m = v.is_none_or(|v| v.est != n.est || v.titulo != n.titulo || v.artista != n.artista || v.capa.as_ref().map(|c| c.len()) != n.capa.as_ref().map(|c| c.len())); *f = Some(n); drop(f); if m { avisar(Ev::Midia); } m }
+fn por(n: Faixa) -> bool { let mut f = F.lock().unwrap(); let v = f.as_ref(); let m = v.is_none_or(|v| v.est != n.est || v.preso != n.preso || v.titulo != n.titulo || v.artista != n.artista || v.capa.as_ref().map(|c| c.len()) != n.capa.as_ref().map(|c| c.len())); *f = Some(n); drop(f); if m { avisar(Ev::Midia); } m }
 /// O que toca agora, no formato que os scripts dos papeis esperam. Para sozinho quando ninguem mais usa.
 pub fn espiar() -> Arc<Mutex<serde_json::Value>> {
     let a = Arc::new(Mutex::new(serde_json::Value::Null));
     let b = a.clone();
     std::thread::spawn(move || {
         unsafe { let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED); }
-        let ver = || -> windows::core::Result<serde_json::Value> {
-            let s = GlobalSystemMediaTransportControlsSessionManager::RequestAsync()?.get()?.GetCurrentSession()?;
-            let e = match s.GetPlaybackInfo()?.PlaybackStatus()?.0 { 4 => 1, 5 => 2, _ => 0 };
-            let p = s.TryGetMediaPropertiesAsync()?.get()?;
-            Ok(serde_json::json!({"state": e, "title": p.Title()?.to_string(), "artist": p.Artist()?.to_string(), "albumTitle": p.AlbumTitle()?.to_string(), "albumArtist": p.AlbumArtist()?.to_string(), "subTitle": "", "genres": "", "contentType": "music", "hasThumbnail": false}))
-        };
+        let nada = || serde_json::json!({"state": 0, "title": "", "artist": "", "albumTitle": "", "hasThumbnail": false});
+        let bits = Arc::new(AtomicU8::new(TROCA));
+        let (mut g, mut s, mut v, mut k) = (None, None::<Seguido>, nada(), 0u32);
         while Arc::strong_count(&b) > 1 {
-            let v = ver().unwrap_or(serde_json::json!({"state": 0, "title": "", "artist": "", "albumTitle": "", "hasThumbnail": false}));
-            *b.lock().unwrap() = v;
+            if g.is_none() { g = espera!(GlobalSystemMediaTransportControlsSessionManager::RequestAsync()).ok(); }
+            if let Some(g) = &g {
+                let n = escolher(g, s.as_ref());
+                if n.as_ref().and_then(|n| n.SourceAppUserModelId().ok()).map(|i| i.to_string()) != s.as_ref().map(|s| s.id.clone()) { s = n.map(|n| Seguido::novo(n, &bits)); v = nada(); }
+                if let Some(s) = &s {
+                    let e = match estado(&s.s) { Est::Toca => 1, Est::Pausa => 2, _ => 0 };
+                    if bits.swap(0, SeqCst) & PROPS != 0 || k % 20 == 0 { if let Ok(p) = espera!(s.s.TryGetMediaPropertiesAsync()) { let t = |r: windows::core::Result<windows::core::HSTRING>| r.map(|x| x.to_string()).unwrap_or_default(); v = serde_json::json!({"state": e, "title": t(p.Title()), "artist": t(p.Artist()), "albumTitle": t(p.AlbumTitle()), "albumArtist": t(p.AlbumArtist()), "subTitle": "", "genres": "", "contentType": "music", "hasThumbnail": false}); } }
+                    v["state"] = e.into();
+                }
+            }
+            k += 1;
+            *b.lock().unwrap() = v.clone();
             std::thread::sleep(std::time::Duration::from_millis(1000));
         }
     });
     a
 }
 fn rodar(rx: &Receiver<Cmd>) -> windows::core::Result<()> {
-    let g = GlobalSystemMediaTransportControlsSessionManager::RequestAsync()?.get()?;
+    let g = espera!(GlobalSystemMediaTransportControlsSessionManager::RequestAsync())?;
+    let bits = Arc::new(AtomicU8::new(TROCA));
+    let (x, y) = (bits.clone(), bits.clone());
+    let _ = g.CurrentSessionChanged(&TypedEventHandler::new(move |_, _| { x.fetch_or(TROCA, SeqCst); Ok(()) }));
+    let _ = g.SessionsChanged(&TypedEventHandler::new(move |_, _| { y.fetch_or(TROCA, SeqCst); Ok(()) }));
     let letras: Arc<Mutex<HashMap<(String, String), Arc<Vec<(f64, String)>>>>> = Default::default();
-    let (mut f, mut linha, mut volta, mut recapa, mut pedi) = (faixa(), -2, 0u32, 0.0, (String::new(), String::new(), 0.0));
+    let mut s: Option<Seguido> = None;
+    let (mut f, mut linha, mut recapa, mut pedi) = (faixa(), -2, 0.0, (String::new(), String::new(), 0.0));
+    let (mut olhou, mut conferiu, mut sumiu, mut quer) = (0.0, 0.0, f64::MAX, None::<(bool, f64)>);
+    // som de verdade: quando parou, ultima vez que o player disse que andou, quanto tempo a musica ficou presa, hora da ultima posicao
+    let (mut med, mut mediu, mut mudo_em, mut andou, mut perdido, mut hora_pos) = (Medidor::default(), 0.0, f64::MAX, 0.0, 0.0, 0i64);
     loop {
-        let c = match rx.recv_timeout(Duration::from_millis(if f.est == Est::Toca { 120 } else { 500 })) { Ok(c) => c, Err(RecvTimeoutError::Timeout) => Cmd::Nada, Err(_) => return Ok(()) };
-        let s = g.GetCurrentSession().ok();
-        if let Some(s) = &s { match c { Cmd::Tocar => { let _ = s.TryTogglePlayPauseAsync(); } Cmd::Prox => { let _ = s.TrySkipNextAsync(); } Cmd::Ant => { let _ = s.TrySkipPreviousAsync(); } Cmd::Ir(t) => { let _ = s.TryChangePlaybackPositionAsync((t * 1e7) as i64); } Cmd::Nada => {} } }
-        volta += 1;
+        let c = match rx.recv_timeout(Duration::from_millis(if f.est == Est::Toca { 120 } else { 400 })) { Ok(c) => c, Err(RecvTimeoutError::Timeout) => Cmd::Nada, Err(_) => return Ok(()) };
+        let ag = agora();
+        if let Some(s) = &s {
+            match c {
+                Cmd::Tocar => { // diz o que quer em vez de "inverta": dois pedidos juntos nao se atropelam
+                    let q = !quer.filter(|q| ag - q.1 < 1.5).map_or(f.est == Est::Toca, |q| q.0);
+                    quer = Some((q, ag));
+                    let ok = if q { espera!(s.s.TryPlayAsync()) } else { espera!(s.s.TryPauseAsync()) };
+                    nota(&format!("pedido: {} -> {ok:?}", if q { "tocar" } else { "pausar" }));
+                    if !matches!(ok, Ok(true)) { let _ = s.s.TryTogglePlayPauseAsync(); }
+                }
+                Cmd::Prox => { nota("pedido: proxima"); let _ = s.s.TrySkipNextAsync(); }
+                Cmd::Ant => { nota("pedido: anterior"); let _ = s.s.TrySkipPreviousAsync(); }
+                Cmd::Ir(t) => { nota(&format!("pedido: ir para {t:.0} s")); let _ = s.s.TryChangePlaybackPositionAsync((t * 1e7) as i64); }
+                Cmd::Nada => {}
+            }
+        }
+        // de tempo em tempo confere sem depender dos avisos: alguns players esquecem de mandar
+        if ag - conferiu > 5.0 { conferiu = ag; bits.fetch_or(TROCA | ESTADO | TEMPO, SeqCst); }
+        if ag - olhou > 30.0 || recapa > 0.0 && ag > recapa { bits.fetch_or(PROPS, SeqCst); }
+        let mut b = bits.swap(0, SeqCst);
+        if b & (TROCA | ESTADO) != 0 {
+            let n = escolher(&g, s.as_ref());
+            if n.as_ref().and_then(|n| n.SourceAppUserModelId().ok()).map(|i| i.to_string()) != s.as_ref().map(|s| s.id.clone()) { s = n.map(|n| Seguido::novo(n, &bits)); nota(&format!("player: {}", s.as_ref().map_or("nenhum", |s| s.id.as_str()))); f.est = Est::Nada; b |= PROPS | ESTADO | TEMPO; }
+        }
         let mut n = f.clone();
-        n.est = match s.as_ref().and_then(|s| s.GetPlaybackInfo().ok()).and_then(|i| i.PlaybackStatus().ok()) { Some(GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing) => Est::Toca, Some(GlobalSystemMediaTransportControlsSessionPlaybackStatus::Paused) => Est::Pausa, _ => Est::Nada };
+        if b & ESTADO != 0 {
+            n.est = s.as_ref().map_or(Est::Nada, |s| estado(&s.s));
+            // entre uma musica e outra o player some por um instante: espera antes de acreditar
+            if n.est == Est::Nada && f.est != Est::Nada { if sumiu == f64::MAX { sumiu = ag; } if ag - sumiu < 0.8 { n.est = f.est; bits.fetch_or(ESTADO, SeqCst); } } else { sumiu = f64::MAX; }
+        }
+        if n.est != f.est { nota(&format!("estado: {:?}", n.est)); b |= TEMPO | if f.est == Est::Nada { PROPS } else { 0 }; mudo_em = f64::MAX; }
         if n.est == Est::Nada { n = Faixa::default(); } else if let Some(s) = &s {
-            if volta % 4 == 0 || f.est == Est::Nada || agora() > recapa && recapa > 0.0 {
-                if let Ok(p) = s.TryGetMediaPropertiesAsync().and_then(|a| a.get()) {
+            if b & PROPS != 0 {
+                olhou = ag;
+                if let Ok(p) = espera!(s.s.TryGetMediaPropertiesAsync()) {
                     let (t, a) = (p.Title().unwrap_or_default().to_string(), p.Artist().unwrap_or_default().to_string());
                     let trocou = t != f.titulo || a != f.artista || f.est == Est::Nada;
-                    if trocou { recapa = agora() + 1.2; } else if agora() > recapa && recapa > 0.0 { recapa = 0.0; }
-                    if trocou || recapa == 0.0 && volta % 4 != 0 { n.capa = capa(&p).map(Arc::new).or(if trocou { None } else { n.capa }); }
-                    if trocou { n.letra = Arc::default(); linha = -2; }
+                    if trocou { recapa = ag + 1.2; } else if ag > recapa { recapa = 0.0; }
+                    n.capa = capa(&p).map(Arc::new).or(if trocou { None } else { n.capa });
+                    if trocou { nota("musica nova"); n.preso = false; n.letra = Arc::default(); linha = -2; b |= TEMPO; perdido = 0.0; andou = 0.0; mudo_em = f64::MAX; }
                     (n.titulo, n.artista) = (t, a);
                 }
             }
-            if let Ok(t) = s.GetTimelineProperties() {
+            if b & TEMPO != 0 { if let Ok(t) = s.s.GetTimelineProperties() {
                 n.dur = t.EndTime().map_or(0.0, |d| d.Duration as f64 / 1e7).max(0.0);
                 let p = t.Position().map_or(0.0, |d| d.Duration as f64 / 1e7);
-                let atraso = t.LastUpdatedTime().map_or(0.0, |u| (agora_win() - u.UniversalTime) as f64 / 1e7);
-                n.quando = agora();
-                n.base = if n.est == Est::Toca && (0.0..36000.0).contains(&atraso) { p + atraso } else { p };
+                let h = t.LastUpdatedTime().map_or(0, |u| u.UniversalTime);
+                if h != hora_pos { if p > f.base + 0.3 { andou = ag; n.preso = false; } // ele mesmo disse que andou: pode estar tocando em outro aparelho
+                    hora_pos = h; perdido = 0.0; }
+                let atraso = (agora_win() - h) as f64 / 1e7 - perdido;
+                if !n.preso { n.quando = agora(); n.base = if n.est == Est::Toca && (0.0..36000.0).contains(&atraso) { p + atraso } else { p }; }
+            } }
+            // o Spotify diz que toca mas nao sai som: a letra e o clipe esperam por ele em vez de seguir sozinhos
+            if n.est != Est::Toca { n.preso = false; } else if s.id.to_lowercase().contains("spotify") && ag - mediu > if n.preso { 0.25 } else { 0.7 } {
+                mediu = ag;
+                if med.ouve() {
+                    mudo_em = f64::MAX;
+                    if n.preso { perdido += ag - n.quando; n.preso = false; n.quando = ag; nota("o som voltou"); bits.fetch_or(TEMPO, SeqCst); }
+                } else {
+                    if mudo_em == f64::MAX { mudo_em = ag; }
+                    if !n.preso && ag - mudo_em > 3.0 && ag - andou > 8.0 { let volta = (ag - mudo_em).min(4.0); n.base = (n.base + mudo_em.max(ag - volta) - n.quando).max(0.0); n.quando = ag - volta; n.preso = true; nota(&format!("sem som ha {:.0} s com o player dizendo que toca (parado em {:.0} s)", ag - mudo_em, n.base)); }
+                }
             }
             let ch = (n.artista.clone(), n.titulo.clone());
             if !n.titulo.is_empty() {
                 if let Some(l) = letras.lock().unwrap().get(&ch) { n.letra = l.clone(); }
-                else if (&pedi.0, &pedi.1) != (&ch.0, &ch.1) || agora() - pedi.2 > 90.0 {
-                    pedi = (ch.0.clone(), ch.1.clone(), agora());
+                else if (&pedi.0, &pedi.1) != (&ch.0, &ch.1) || ag - pedi.2 > 90.0 {
+                    pedi = (ch.0.clone(), ch.1.clone(), ag);
                     let l = letras.clone();
                     std::thread::spawn(move || {
                         std::thread::sleep(Duration::from_millis(450)); // da tempo de a duracao da musica nova chegar
@@ -246,7 +357,7 @@ impl Clipe {
         }
         let (oc, mu) = (self.oculto, format!("{} {}", chave(&f.artista), solto(&f.titulo)));
         let d = move |toca: bool, an: bool, pos: f64, dur: f64| json!({"pos": pos, "dur": dur, "tocando": toca, "anuncio": an, "oculto": oc, "musica": mu});
-        let toca = f.est == Est::Toca;
+        let toca = f.est == Est::Toca && !f.preso;
         if let Some(v) = self.v.clone() {
             self.quieto = 0;
             let n = v.nome.clone();

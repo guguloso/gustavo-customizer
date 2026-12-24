@@ -198,14 +198,23 @@ impl Est {
             }
             papel::ligar_motor();
             if self.c["gr_on"] == true && !crate::clipador::rodando() { eu(&["--clipes"]); }
+            if self.volta == 90 { std::thread::spawn(|| { // uma vez por versao: quantos papeis o nosso motor ainda nao abre
+                let m = crate::ajustes::dados().join("papel_contado");
+                if std::fs::read_to_string(&m).is_ok_and(|s| s == env!("CARGO_PKG_VERSION")) { return; }
+                let l = papel::acervo();
+                let n = |t| l.iter().filter(|p| p.tipo == t).count();
+                let f: Vec<&str> = l.iter().filter(|p| p.tipo == papel::Tipo::Cena && !p.arq.parent().is_some_and(crate::cena::serve)).map(|p| p.id.as_str()).collect();
+                papel::anotar(&format!("acervo: {} cenas, {} videos, {} paginas; cenas que nao abrem: {} {:?}", n(papel::Tipo::Cena), n(papel::Tipo::Video), n(papel::Tipo::Pagina), f.len(), f));
+                let _ = std::fs::write(m, env!("CARGO_PKG_VERSION"));
+            }); }
             if self.volta == 60 && crate::clipador::falta_prova() { eu(&["--clipes", "prova"]); }
         }
         if !self.discord && self.volta % 20 == 4 && crate::sons::discord_aberto() { self.discord = true; regras::por("discord_visto", json!(true)); std::thread::spawn(|| { crate::sons::arrumar(); }); }
         let e = papel::estado();
-        if self.volta == 6 { papel::assumir(); }
-        if self.volta == 40 && e["tipo"] == "we" { papel::acordar_we(); }
+        if self.volta == 6 { papel::assumir(); std::thread::spawn(crate::ajustes::soltar_spotify); }
+        if self.volta == 40 && e["tipo"] == "we" && papel::usa_we() { papel::acordar_we(); }
         // ele abre sozinho com o Windows e cobriria o nosso
-        if (self.volta == 40 || self.volta == 160) && matches!(e["tipo"].as_str(), Some("cena" | "video")) && (papel::aberto("wallpaper64") || papel::aberto("wallpaper32")) { papel::deles(&["-control", "closeWallpaper"]); }
+        if (self.volta == 40 || self.volta == 160) && matches!(e["tipo"].as_str(), Some("cena" | "video" | "pagina")) && (papel::aberto("wallpaper64") || papel::aberto("wallpaper32")) { papel::deles(&["-control", "closeWallpaper"]); }
         // papel do Wallpaper Engine: quem desenha e ele, entao a regra vira um comando para ele
         if e["tipo"] == "we" {
             let mut a = self.v.ver(&regras::telas(), &self.c).into_iter().min().unwrap_or(Ac::Nada);

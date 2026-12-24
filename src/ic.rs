@@ -1,5 +1,34 @@
 #![allow(dead_code)]
 //! Gerado: simbolos Phosphor (MIT).
+pub const AVIAO: char = '\u{e002}';
+pub const BT: char = '\u{e0da}';
+pub const PROJETAR: char = '\u{e404}';
+pub const CABO: char = '\u{edde}';
+pub const PULSO: char = '\u{e000}';
+pub const LAPIS_L: char = '\u{ebc6}';
+pub const CAIXA: char = '\u{ea08}';
+// de linha, para a central
+pub const L_AVIAO: char = '\u{f600}';
+pub const L_PROJETAR: char = '\u{f601}';
+pub const L_REDE: char = '\u{f602}';
+pub const L_BT: char = '\u{f603}';
+pub const L_SOL: char = '\u{f604}';
+pub const L_LUA: char = '\u{f605}';
+pub const L_SONS: char = '\u{f606}';
+pub const L_TELA: char = '\u{f607}';
+pub const L_PRINT: char = '\u{f608}';
+pub const L_GRAVAR: char = '\u{f609}';
+pub const L_CALC: char = '\u{f60a}';
+pub const L_BAIXAR: char = '\u{f60b}';
+pub const L_TAREFAS: char = '\u{f60c}';
+pub const L_AJUSTES: char = '\u{f60d}';
+pub const L_PALETA: char = '\u{f60e}';
+pub const L_CADEADO: char = '\u{f60f}';
+pub const L_ENERGIA: char = '\u{f610}';
+pub const L_SOM: char = '\u{f611}';
+pub const L_SOM_B: char = '\u{f612}';
+pub const L_SOM_M: char = '\u{f613}';
+pub const L_NOTA: char = '\u{f614}';
 pub const HOUSE: char = '\u{e2c2}';
 pub const APP_WINDOW: char = '\u{e204}';
 pub const BROWSER: char = '\u{e0f4}';

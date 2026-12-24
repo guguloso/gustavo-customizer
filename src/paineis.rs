@@ -16,13 +16,11 @@ fn fora(f: &Folha, nasceu: Instant) -> bool {
     let p = cursor();
     e || m && !(p.0 >= f.x && p.0 < f.x + f.w && p.1 >= f.y && p.1 < f.y + f.a)
 }
-pub struct Painel { pub f: Folha, pub tipo: u8, x: i32, y: i32, ab: Fis, saindo: bool, pend: Option<&'static str>, tq: Toque, ap: Option<&'static str>, nasceu: Instant, tela: RECT, preso: Option<usize>, tocou: Instant }
+pub struct Painel { pub f: Folha, pub tipo: u8, x: i32, y: i32, ab: Fis, saindo: bool, pend: Option<&'static str>, tq: Toque, ap: Option<&'static str>, nasceu: Instant, tela: RECT, preso: Option<usize>, tocou: Instant, fundo: Option<win::Foto>, bf: Option<windows::Win32::Graphics::Direct2D::ID2D1Bitmap>, viu: bool }
 impl Painel {
-    pub fn novo(tipo: u8, x: i32, y: i32, tela: RECT) -> Painel { let mut f = Folha::nova("Painel", false); f.op = 0.0; f.vis = true; for v in [1, 2, 4, 0x1b] { unsafe { GetAsyncKeyState(v); } } let mut ab = Fis::nova(0.0, 520.0, 40.0); ab.alvo = 1.0; Painel { f, tipo, x, y, ab, saindo: false, pend: None, tq: Toque::novo(0.93), ap: None, nasceu: Instant::now(), tela, preso: None, tocou: Instant::now() } }
+    pub fn novo(tipo: u8, x: i32, y: i32, tela: RECT) -> Painel { let mut f = Folha::nova("Painel", false); f.op = 0.0; f.vis = true; for v in [1, 2, 4, 0x1b] { unsafe { GetAsyncKeyState(v); } } if tipo == 1 { crate::central::olhar(); } let mut ab = Fis::nova(0.0, 520.0, 40.0); ab.alvo = 1.0; Painel { f, tipo, x, y, ab, saindo: false, pend: None, tq: Toque::novo(0.93), ap: None, nasceu: Instant::now(), tela, preso: None, tocou: Instant::now(), fundo: None, bf: None, viu: false } }
     pub fn fechar(&mut self) { if !self.saindo { self.saindo = true; self.ab.alvo = 0.0; self.f.suja = true; } }
 }
-const BL: [(&str, char, &str, &str); 4] = [("rede", ic::WIFI_B, "Rede", "Ver redes"), ("avisos", ic::SINO, "Notificações", "Abrir central"), ("bandeja", ic::BANDEJA, "Bandeja", "Barra do Windows"), ("ajustes", ic::ENGRENAGEM, "Ajustes", "Personalizar")];
-fn rets() -> Vec<(R, &'static str)> { let mut v: Vec<_> = BL.iter().enumerate().map(|(k, b)| (r(18.0 + (k % 2) as f32 * 154.0, 18.0 + (k / 2) as f32 * 66.0, 146.0, 58.0), b.0)).collect(); v.extend([(r(18.0, 150.0, 300.0, 82.0), "tarefas"), (r(18.0, 240.0, 146.0, 34.0), "bloquear"), (r(172.0, 240.0, 146.0, 34.0), "energia")]); v }
 pub fn quadro(c: &mut Casca) -> bool {
     let a = menu_quadro(c);
     let Some(p) = &mut c.painel else { return a };
@@ -30,39 +28,39 @@ pub fn quadro(c: &mut Casca) -> bool {
     if !p.f.suja { return a; }
     let dt = p.f.dt();
     let mut vivo = p.ab.passo(dt, 0.004) | p.tq.f.passo(dt, 0.002);
-    if p.saindo && p.ab.v < 0.04 { let (t, n) = (p.tipo, p.pend); c.painel = None; c.painel_fechou(t); if let Some(n) = n { c.fazer(n); } return true; }
+    if p.saindo && p.ab.v < 0.04 { let (t, n) = (p.tipo, p.pend); c.painel = None; c.painel_fechou(t); if let Some(n) = n { if t == 1 { crate::central::depois(c, n); } else { c.fazer(n); } } return true; }
     let n = c.apps.len().min(7);
     let bj = if p.tipo == 3 { crate::bandeja::lista() } else { vec![] };
-    let (w, h) = if p.tipo == 3 { crate::bandeja::tamanho(bj.len()) } else if p.tipo == 1 { (336.0, 292.0) } else { (340.0, 166.0 + n.max(1) as f32 * 40.0) };
+    let (w, h) = if p.tipo == 3 { crate::bandeja::tamanho(bj.len()) } else if p.tipo == 1 { crate::central::TAM } else { (340.0, 166.0 + n.max(1) as f32 * 40.0) };
     let e = p.f.esc();
     let (pw, ph) = ((w * e) as i32, (h * e) as i32);
     let x = (p.x - pw / 2).clamp(p.tela.left + 2, p.tela.right - pw - 2); // nasce embaixo do icone clicado
     p.f.por(x, p.y + 2 - ((1.0 - p.ab.v) * 10.0 * e) as i32, pw, ph);
     p.f.op = p.ab.v.clamp(0.0, 1.0);
+    if p.tipo == 1 && !p.viu { // vidro: o que esta atras, embacado, antes de o painel aparecer
+        p.viu = true;
+        let b = (8.0 * e) as i32;
+        if c.cfg.b("vidro", true) { p.fundo = win::foto(RECT { left: x + b, top: p.y + 2 + b, right: x + pw - b, bottom: p.y + 2 + ph - b }).map(|f| f.embacar(12)); }
+    }
+    let quieto = c.cfg.b("perturbe", false);
+    let mut bf = p.bf.take();
+    let fundo = p.fundo.as_ref();
     let (tipo, k, ap, bap) = (p.tipo, p.tq.f.v, p.ap, p.preso);
-    let (uso, vol) = (c.uso, mon::VOL.load(Relaxed));
+    let vol = mon::VOL.load(Relaxed);
     let mut linhas: Vec<(String, String, i32)> = vec![];
     if tipo == 2 { for (e, v) in c.apps.iter().take(7) { let n = win::nome_app(e); linhas.push((c.tiles.icone(&mut c.ui, &c.cfg, e, &n, "", Some("iOS")).to_string_lossy().into(), n, *v)); } }
+    let (mu, tinta) = (c.ilha.tocando(), c.ilha.cor());
     p.f.pintar(&mut c.ui, dt, |u, w, h| {
+        if tipo == 1 {
+            if bf.is_none() { bf = fundo.and_then(|f| u.de_pontos(&f.px, f.w, f.h)); }
+            return crate::central::pintar(u, &crate::central::Tela { mu, quieto, ap, k, fundo: bf.as_ref(), tinta }, w, h);
+        }
         let q = r(8.0, 8.0, w - 16.0, h - 16.0);
         sombra(u, q, 18.0, 8, 0.027);
         u.ret(q, 18.0, Cor(0x1c1c1f, 0.97)); u.borda(q, 18.0, Cor(BR, 0.13), 1.0);
         let hv = |u: &Ui, q: R| Cor(BR, if q.tem(u.mouse) { 0.12 } else { 0.067 });
         if tipo == 3 { return crate::bandeja::desenhar(u, &bj, bap, w, h); }
-        if tipo == 1 {
-            let rs = rets();
-            for ((q, n), (_, i, t, s)) in rs.iter().zip(BL) {
-                if ap == Some(*n) { u.escala(q.x + q.w / 2.0, q.y + q.h / 2.0, k); }
-                u.ret(*q, 13.0, hv(u, *q)); u.bola(q.x + 27.0, q.y + q.h / 2.0, 15.0, Cor(acento(), 1.0)); u.ico(q.x + 27.0, q.y + q.h / 2.0, 16.0, i, Cor(if luz(acento()) > 0.7 { 1 } else { 0xfffffe }, 1.0));
-                u.txt(r(q.x + 50.0, q.y + 12.0, 94.0, 17.0), t, 12.0, 600, Cor(BR, 0.94), Al::E); u.txt(r(q.x + 50.0, q.y + 29.0, 94.0, 15.0), s, 10.0, 500, Cor(BR, 0.53), Al::E);
-                u.escala(0.0, 0.0, 1.0);
-            }
-            let st = rs[4].0;
-            u.ret(st, 13.0, hv(u, st));
-            for (k, (t, v, c)) in [("CPU", uso.cpu, 0x0a84ff), ("RAM", uso.ram, 0x30d158), ("Disco", uso.disco, 0xff9f0a)].into_iter().enumerate() { let x = 68.0 + k as f32 * 100.0; u.anel(x, 183.0, 20.0, 4.5, v / 100.0, Cor(c, 1.0)); u.txt(r(x - 20.0, 163.0, 40.0, 40.0), &format!("{v:.0}"), 12.0, 600, Cor(BR, 0.94), Al::C); u.txt(r(x - 40.0, 209.0, 80.0, 16.0), t, 10.0, 500, Cor(BR, 0.55), Al::C); }
-            for ((q, n), (i, t)) in rs[5..].iter().zip([(ic::TRANCA, "Bloquear"), (ic::ENERGIA, "Energia")]) { if ap == Some(*n) { u.escala(q.x + q.w / 2.0, q.y + q.h / 2.0, k); } u.ret(*q, 13.0, hv(u, *q)); u.ico(q.x + 41.0, q.y + q.h / 2.0, 14.0, i, Cor(BR, 0.86)); u.txt(r(q.x + 55.0, q.y, 90.0, 34.0), t, 12.0, 600, Cor(BR, 0.92), Al::E); u.escala(0.0, 0.0, 1.0); }
-            u.mao = rs.iter().any(|r| r.0.tem(u.mouse));
-        } else {
+        {
             u.txt(r(28.0, 20.0, 200.0, 22.0), "Som", 14.0, 700, Cor(BR, 0.96), Al::E);
             u.ico(41.0, 62.0, 18.0, if vol == 0 { ic::SOM_M } else if vol < 40 { ic::SOM_B } else { ic::SOM }, Cor(BR, 0.88));
             regua(u, r(56.0, 50.0, 214.0, 24.0), vol);
@@ -76,6 +74,7 @@ pub fn quadro(c: &mut Casca) -> bool {
             u.mao = u.mouse.1 > 46.0;
         }
     });
+    p.bf = bf;
     if tipo == 2 && c.apps.len().min(7) != n { vivo = true; }
     p.f.suja = vivo;
     vivo || a
@@ -96,8 +95,18 @@ pub fn entrada(c: &mut Casca, e: Ent, p: (f32, f32)) {
         return;
     }
     if q.tipo == 1 {
-        let n = rets().into_iter().find(|r| r.0.tem(p)).map(|r| r.1);
-        match e { Ent::Baixa(Bt::E) => { q.ap = n; if n.is_some() { q.tq.apertar(); } } Ent::Sobe(Bt::E) => { q.tq.soltar(); if n.is_some() && n == q.ap { q.pend = n; c.em(90, |c| if let Some(p) = &mut c.painel { p.fechar(); }); } } _ => {} } // deixa o toque aparecer antes de fechar
+        let n = crate::central::sob(p);
+        match e {
+            Ent::Baixa(Bt::E) => { q.ap = n; if n == Some("vol") { crate::central::por_volume(p); } else if n.is_some() { q.tq.apertar(); } }
+            Ent::Move if q.ap == Some("vol") => crate::central::por_volume(p),
+            Ent::Roda(d) => if n == Some("brilho") { crate::central::mudar_brilho((d * 5.0) as i32); } else { let v = (mon::VOL.load(Relaxed) + (d * 4.0) as i32).clamp(0, 100); mon::som(Som::Por(v)); },
+            Ent::Sobe(Bt::E) => {
+                q.tq.soltar();
+                let a = q.ap.take();
+                if n.is_some() && n == a && crate::central::tocar(c, n.unwrap()) { if let Some(q) = &mut c.painel { q.pend = n; } c.em(90, |c| if let Some(p) = &mut c.painel { p.fechar(); }); } // deixa o toque aparecer antes de fechar
+            }
+            _ => {}
+        }
         return;
     }
     let v = |x0: f32, w: f32| (((p.0 - x0 - 9.0) / (w - 18.0)).clamp(0.0, 1.0) * 100.0).round() as i32;

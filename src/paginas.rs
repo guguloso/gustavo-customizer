@@ -1062,8 +1062,9 @@ impl App {
         self.linha(u, r(x, y, w, 54.0), 0, None, "Abrir com o Windows", "Papel de parede animado e teclas de atalho", 60.0);
         let ini = self.pcfg["inicio"] != false;
         if u.chave(id("pp_ini"), x + w - 58.0, y + 14.5, ini, true) { self.pap("inicio", json!(!ini)); }
-        self.linha(u, r(x, y + 54.0, w, 54.0), 1, None, "Wallpaper Engine", "Só é usado nas cenas em 3D e nas páginas da internet", 120.0);
-        if u.botao(r(x + w - 104.0, y + 66.0, 90.0, 30.0), "Abrir", 0, true) { papel::abrir_we(); }
+        self.linha(u, r(x, y + 54.0, w, 54.0), 1, None, "Usar o Wallpaper Engine nas cenas em 3D", "Desligado, ele nunca abre", 60.0);
+        let we = self.pcfg["usa_we"] == true;
+        if u.chave(id("pp_we"), x + w - 58.0, y + 68.5, we, true) { self.pap("usa_we", json!(!we)); }
         y += 108.0;
         y
     }
@@ -1097,9 +1098,9 @@ impl App {
     fn p_barra(&mut self, u: &mut Ui, x: f32, y: f32, w: f32) -> f32 {
         let mut y = self.titulo(u, x, y, w, "Barra de cima", "");
         y = self.chaves(u, x, y, w, &[("mostra_barra", true, None, "Mostrar a barra", ""), ("relogio_barra", false, None, "Relógio na barra", "A hora já aparece na ilha"), ("ver_data", true, None, "Data", ""), ("ver_segundos", false, None, "Segundos", "")]);
-        y = self.chaves(u, x, y, w, &[("ver_stats", false, None, "CPU e memória", ""), ("ver_rede", false, None, "Velocidade da rede", "")]);
+        y = self.chaves(u, x, y, w, &[("ver_uso", true, None, "CPU e memória", "Clique abre o gerenciador de tarefas"), ("ver_rede", false, None, "Velocidade da rede", "")]);
         y = self.rotulo(u, x, y, "Botões");
-        self.chaves(u, x, y, w, &[("ver_titulo", true, None, "Título da janela", ""), ("ver_rede_botao", true, None, "Rede", ""), ("ver_bandeja", true, None, "Setinha dos apps abertos", "Os programas em segundo plano, como no Windows"), ("ver_som", true, None, "Som", ""), ("ver_busca", true, None, "Busca", ""), ("ver_central", true, None, "Central de controle", "")])
+        self.chaves(u, x, y, w, &[("ver_titulo", true, None, "Título da janela", ""), ("ver_rede_botao", true, None, "Rede", ""), ("ver_sino", true, None, "Sino", "Abre os avisos do Windows"), ("ver_bandeja", true, None, "Setinha dos apps abertos", "Os programas em segundo plano, como no Windows"), ("ver_som", true, None, "Som", ""), ("ver_busca", true, None, "Busca", ""), ("ver_central", true, None, "Central de controle", "")])
     }
     fn p_ilha(&mut self, u: &mut Ui, x: f32, y: f32, w: f32) -> f32 {
         let y = self.titulo(u, x, y, w, "Dynamic Island", "");

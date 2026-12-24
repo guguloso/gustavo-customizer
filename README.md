@@ -13,7 +13,7 @@ Windows 10 ou 11, 64 bits. Grátis e de código aberto.
 <table>
 <tr>
 <td width="50%" valign="top"><img src="imagens/ilha.webp" alt="Dynamic Island"><br><b>Dynamic Island</b><br>Música, letra, clima e avisos no topo da tela.</td>
-<td width="50%" valign="top"><img src="imagens/leque.webp" alt="Papel de parede em um atalho"><br><b>Papel de parede em um atalho</b><br><code>Ctrl</code> <code>Alt</code> <code>W</code> abre o leque. Fotos, vídeos e cenas do Wallpaper Engine.</td>
+<td width="50%" valign="top"><img src="imagens/leque.webp" alt="Papel de parede em um atalho"><br><b>Papel de parede em um atalho</b><br><code>Ctrl</code> <code>Alt</code> <code>W</code> abre o leque. Fotos, vídeos, cenas e páginas do Wallpaper Engine.</td>
 </tr>
 <tr>
 <td width="50%" valign="top"><img src="imagens/alt-tab.webp" alt="Alt+Tab com prévia"><br><b>Alt+Tab com prévia</b><br>Veja cada janela antes de trocar.</td>
@@ -26,6 +26,10 @@ Windows 10 ou 11, 64 bits. Grátis e de código aberto.
 <tr>
 <td width="50%" valign="top"><img src="imagens/clipes.jpg" alt="Clipes dos seus jogos"><br><b>Clipes dos seus jogos</b><br>Um atalho salva os últimos segundos. Corte, renomeie e mande.</td>
 <td width="50%" valign="top"><img src="imagens/visuais.jpg" alt="Visuais por script"><br><b>Visuais por script</b><br>Mude dock, barra e ilha e divida com os outros. <a href="VISUAIS.md">Como fazer</a>.</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="imagens/central.jpg" alt="Central de controle"><br><b>Central de controle</b><br>Música, volume, brilho, Bluetooth, silêncio e atalhos num clique.</td>
+<td width="50%" valign="top"><img src="imagens/loja.jpg" alt="Loja Rust"><br><b>Loja Rust</b><br>Só programas feitos em Rust, da página oficial de cada um.</td>
 </tr>
 </table>
 
@@ -79,7 +83,7 @@ Get-FileHash .\GustavoCustomizer-Setup.exe
 O resultado tem que ser:
 
 ```
-3FE127058AA854A2CF5DA90518FF07D06306C62A1C1323DCB262684D9721DFB1
+A0B0B06307CAE48BA9C2546B906F28B86ED80E22DEB173F4F950BD2B841F5585
 ```
 
 </details>
@@ -92,6 +96,8 @@ O resultado tem que ser:
 - Descobrir: a sua busca, para os sites escolhidos
 - YouTube: só quando você cola um link de clipe. O app baixa o yt-dlp e o Deno da página oficial de cada um para fazer isso
 - Loja e visuais da comunidade: a lista vem deste repositório, e cada app vem da página oficial dele
+- Aplicativos: "Pesquisar na internet" abre uma busca no Google com o nome do programa, só quando você clica
+- Papel de página web: a própria página pode acessar a internet. Ela só enxerga a pasta dela
 - Atualização: consulta este repositório. Desliga em **Geral > Avisar de versão nova**
 
 </details>
@@ -117,6 +123,8 @@ O programa sai em `target/x86_64-pc-windows-gnu/release/GustavoCustomizer.exe`. 
 | `src/cena.rs`, `shader.rs`, `script.rs`, `particulas.rs`, `we.rs` | Motor das cenas |
 | `src/papel.rs`, `palco.rs`, `hub.rs`, `oficina.rs` | Papéis de parede e download |
 | `src/paginas.rs`, `ui.rs` | O app de configurações |
+| `src/central.rs`, `programas.rs`, `appinfo.rs` | Central de controle e aplicativos |
+| `src/pagina.rs` | Papéis de página web (WebView2) |
 | `src/clipador.rs`, `mp4.rs`, `tocador.rs` | Clipes |
 | `src/visual.rs`, `loja.rs`, `yt.rs` | Visuais, loja e YouTube |
 | `src/instala.rs`, `janelinha.rs`, `atualiza.rs` | Instalador e atualização |

@@ -17,6 +17,26 @@ impl<'a> Rd<'a> {
 
 /// Onde achar os arquivos de uma cena: o pacote, a pasta dela e as pecas comuns do Wallpaper Engine instalado.
 pub struct Fonte { dados: Vec<u8>, mapa: HashMap<String, (usize, usize)>, dirs: Vec<PathBuf> }
+/// So o arquivo da cena, sem carregar o pacote inteiro (alguns passam de 100 MB).
+pub fn so_cena(dir: &Path) -> Option<serde_json::Value> {
+    use std::io::{Read, Seek, SeekFrom};
+    let ler = |b: &[u8]| serde_json::from_str(String::from_utf8_lossy(b).trim_start_matches('\u{feff}')).ok();
+    for n in ["scene.pkg", "gifscene.pkg"] {
+        let Ok(mut f) = std::fs::File::open(dir.join(n)) else { continue };
+        let (mut b, mut achei) = (vec![], None);
+        for lim in [1u64 << 16, 1 << 20, 1 << 24] {
+            b.clear(); f.seek(SeekFrom::Start(0)).ok()?; (&f).take(lim).read_to_end(&mut b).ok()?;
+            let mut r = Rd::novo(&b);
+            achei = (|| { let n = r.u32()? as usize; r.pega(n)?; let q = r.u32()?; let mut v = vec![]; for _ in 0..q { let n = r.u32()? as usize; let s = String::from_utf8_lossy(r.pega(n)?).to_lowercase(); v.push((s, r.u32()? as u64, r.u32()? as u64)); } Some((v, r.p as u64)) })();
+            if achei.is_some() || b.len() < lim as usize { break; }
+        }
+        let (v, base) = achei?;
+        let (_, a, l) = v.iter().find(|x| x.0 == "scene.json").or(v.iter().find(|x| x.0 == "gifscene.json"))?;
+        f.seek(SeekFrom::Start(base + a)).ok()?; b.clear(); f.take(*l).read_to_end(&mut b).ok()?;
+        return ler(&b);
+    }
+    ["scene.json", "gifscene.json"].iter().find_map(|n| ler(&std::fs::read(dir.join(n)).ok()?))
+}
 impl Fonte {
     pub fn abrir(dir: &Path, comuns: Option<&Path>) -> Result<Fonte, String> {
         let mut f = Fonte { dados: vec![], mapa: HashMap::new(), dirs: vec![dir.to_path_buf()] };

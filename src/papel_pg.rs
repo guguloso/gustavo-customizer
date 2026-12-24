@@ -161,7 +161,7 @@ impl App {
         v.sort_by_key(|(_, v)| v["order"].as_i64().or(v["index"].as_i64()).unwrap_or(0));
         Some((d.file_name()?.to_string_lossy().into(), v))
     }
-    pub fn tem_opcoes(&self) -> bool { papel::estado()["tipo"] == "cena" && self.em_uso().is_some_and(|x| !x.1.is_empty()) }
+    pub fn tem_opcoes(&self) -> bool { matches!(papel::estado()["tipo"].as_str(), Some("cena" | "pagina")) && self.em_uso().is_some_and(|x| !x.1.is_empty()) }
     pub fn p_opcoes(&mut self, u: &mut Ui, x: f32, y: f32, w: f32) -> f32 {
         if u.botao(r(x, y, 90.0, 32.0), "Voltar", 0, true) { self.aba = 0; }
         let Some((i, l)) = self.em_uso() else { return y + 40.0 };

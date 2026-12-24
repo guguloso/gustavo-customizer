@@ -32,6 +32,7 @@ impl Ilha {
     fn tem_letra(&self, c: &crate::barra::Cfg) -> bool { self.pag == 0 && self.fx.est != Est::Nada && c.b("letra", true) && self.fx.letra.len() > 1 }
     fn verso(&self) -> &str { if self.linha >= 0 { self.fx.letra.get(self.linha as usize).map_or("", |l| &l.1) } else { "" } }
     fn frase(&self, c: &crate::barra::Cfg) -> String { let v = self.verso(); if c.b("letra", true) && !v.is_empty() { v.into() } else { [self.fx.titulo.as_str(), self.fx.artista.as_str()].iter().filter(|s| !s.is_empty()).copied().collect::<Vec<_>>().join("  ·  ") } }
+    pub fn cor(&self) -> Option<u32> { if self.fx.est != Est::Nada { self.tinta } else { None } }
     pub fn tocando(&self) -> Option<(&Faixa, &str, Option<&ID2D1Bitmap>)> { (self.fx.est != Est::Nada).then(|| (&self.fx, self.verso(), self.bcapa.as_ref())) }
 }
 fn caps() -> bool { unsafe { windows::Win32::UI::Input::KeyboardAndMouse::GetKeyState(0x14) & 1 != 0 } }
@@ -117,6 +118,7 @@ pub fn entrada(c: &mut Casca, e: Ent, p: (f32, f32)) {
             c.ilha.tq.soltar();
             if let Some((q, b)) = c.ilha.bots.iter().find(|b| b.0.tem(p)).cloned() { match b {
                 Bot::Tocar => midia::manda(Cmd::Tocar), Bot::Prox => midia::manda(Cmd::Prox), Bot::Ant => midia::manda(Cmd::Ant),
+                Bot::Ir if c.ilha.fx.dur < 2.0 => {}
                 Bot::Ir => midia::manda(Cmd::Ir(c.ilha.fx.dur * ((p.0 - q.x) / q.w).clamp(0.0, 1.0) as f64)),
                 Bot::Aviso(a) => { c.ilha.aviso = None; mudar(c); c.ativar(&a); }
             } }

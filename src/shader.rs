@@ -228,10 +228,10 @@ fn juntar(nome: &str, v: String, p: String, dados: &Combos, tem: &dyn Fn(usize) 
     sv += "main_(); o.pos = gl_Position;\n";
     for (n, t, a) in &var { if a.is_empty() { sv += &format!("o.{n} = {n};\n"); } else { for k in 0..qtd(a) { sv += &format!("o.{n}[{k}]{} = {n}[{k}];\n", comp(t)); } } }
     sv += "return o; }\n";
-    let mut sp = format!("{defs}{BASE}{}{}static float4 gl_FragColor; static float4 gl_FragCoord;\n", am(false), declarar(&lp, 1));
+    let mut sp = format!("{defs}{BASE}{}{}static float4 gl_FragColor; static float4 gl_FragCoord; static float4 gl_Position;\n", am(false), declarar(&lp, 1));
     // o frag pode declarar o mesmo nome com menos componentes
     for (n, t, a) in &var { let t = lp.var.iter().find(|x| x.0 == *n).map_or(t, |x| &x.1); sp += &format!("static {t} {n}{a};\n"); }
-    sp += &format!("{}\nstruct Sai {{ float4 pos : SV_Position;\n{liga}}};\nfloat4 principal(Sai i) : SV_Target {{ gl_FragCoord = i.pos;\n", lp.corpo.replace("void main()", "void main_()").replace("void main( )", "void main_()").replace("void main(void)", "void main_()"));
+    sp += &format!("{}\nstruct Sai {{ float4 pos : SV_Position;\n{liga}}};\nfloat4 principal(Sai i) : SV_Target {{ gl_FragCoord = i.pos; gl_Position = i.pos;\n", lp.corpo.replace("void main()", "void main_()").replace("void main( )", "void main_()").replace("void main(void)", "void main_()"));
     for (n, t, a) in &var { if !a.is_empty() { for k in 0..qtd(a) { sp += &format!("{n}[{k}] = i.{n}[{k}]{};\n", comp(t)); } continue; } let tp = lp.var.iter().find(|x| x.0 == *n).map_or(t, |x| &x.1); sp += &if tp == t { format!("{n} = i.{n};\n") } else { { let g = |t: &str| match t { "vec4" => 4, "vec3" => 3, "vec2" => 2, _ => 1 }; if g(tp) > g(t) { format!("{n} = ({tp})0; {n}.{} = i.{n};\n", &"xyzw"[..g(t)]) } else { format!("{n} = ({tp})i.{n};\n") } } }; }
     sp += "main_(); return gl_FragColor; }\n";
     let e = |q: &str, s: &str, e: String| { if std::env::args().any(|a| a == "--foto") { let _ = std::fs::write(format!("{}.{q}.hlsl", nome.replace('/', "_")), s); } format!("{nome} ({q}): {e}") };

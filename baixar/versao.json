@@ -1,13 +1,12 @@
 {
- "versao": "5.0.1",
- "sha256": "3fe127058aa854a2cf5da90518ff07d06306c62a1c1323dcb262684d9721dfb1",
- "tamanho": 5873664,
+ "versao": "5.2.3",
+ "sha256": "a0b0b06307cae48ba9c2546b906f28b86ed80e22deb173f4f950bd2b841f5585",
+ "tamanho": 6135808,
  "novidades": [
-  "Clipes: guarda os últimos segundos do jogo, com corte e galeria",
-  "Videoclipe por música: arquivo, lista ou link do YouTube",
-  "Visuais: mude dock, barra e ilha por script e compartilhe",
-  "Loja só com apps feitos em Rust",
-  "X para fechar no Alt+Tab e setinha dos apps abertos",
-  "Troca de papel mais rápida e sem piscar"
+  "Central de controle nova: música, volume, brilho, Bluetooth e atalhos",
+  "Spotify: a letra não corre mais sozinha quando a música trava",
+  "Menu de aplicativos completo, com informações e desinstalar no botão direito",
+  "Papel de parede de página web sem abrir o Wallpaper Engine",
+  "CPU, RAM e avisos na barra de cima"
  ]
 }

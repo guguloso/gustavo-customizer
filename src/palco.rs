@@ -54,7 +54,7 @@ pub fn espectro(l: &[f32], taxa: f32) -> [f32; 64] {
         ((20.0 * m.max(1e-6).log10() + 66.0) / 60.0).clamp(0.0, 1.0).powf(1.6) * (0.7 + 0.6 * k as f32 / 64.0)
     })
 }
-fn ouvir() {
+pub fn ouvir() {
     if OUVINDO.swap(true, Relaxed) { return; }
     std::thread::spawn(|| {
         use windows::Win32::Media::Audio::*;
@@ -97,6 +97,9 @@ fn ouvir() {
         }
     });
 }
+
+pub fn calar() { OUVINDO.store(false, Relaxed); }
+pub fn faixas() -> [f32; 128] { *FAIXAS.lock().unwrap() }
 
 extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe { match m { WM_ERASEBKGND => LRESULT(1), WM_PAINT => { let mut p = PAINTSTRUCT::default(); BeginPaint(h, &mut p); let _ = EndPaint(h, &p); LRESULT(0) } WM_POWERBROADCAST => { regras::energia_msg(wp, lp); LRESULT(1) } _ => DefWindowProcW(h, m, wp, lp) } }
@@ -160,7 +163,7 @@ pub fn rodar() -> bool {
                 if q != lido || mudou || (cn.is_none() && !solta) {
                     lido = q;
                     let e = estado();
-                    if e["tipo"] != "cena" { if e["tipo"] == "video" { for s in sons.drain(..) { if let Some(p) = s.p { let _ = p.Shutdown(); } } for t in ts.drain(..) { papel::guardar_para_depois(move || { let h = t.h; drop(t); let _ = DestroyWindow(h); }); } } break; }
+                    if e["tipo"] != "cena" { if matches!(e["tipo"].as_str(), Some("video" | "pagina")) { for s in sons.drain(..) { if let Some(p) = s.p { let _ = p.Shutdown(); } } for t in ts.drain(..) { papel::guardar_para_depois(move || { let h = t.h; drop(t); let _ = DestroyWindow(h); }); } } break; }
                     pausado = e["pausado"] == true;
                     let novo = e["arq"].as_str().unwrap_or("").to_string();
                     if (novo != arq || mudou || cn.is_none()) && !solta {

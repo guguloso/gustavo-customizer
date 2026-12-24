@@ -51,9 +51,9 @@ pub static LISTA: &[Aj] = &[
         ac: &[Dw(M, r"SYSTEM\CurrentControlSet\Control\Power\PowerThrottling", "PowerThrottlingOff", 1, None)],
         rec: |p| if p.notebook { nao("Em notebook gasta bateria") } else { opc("Ajuda quem joga com gravador ou Discord aberto") } },
 
-    Aj { id: "fundo", grupo: "sistema", nome: "Apps da Store fora do segundo plano", desc: "Eles param de rodar escondidos. Programas comuns não mudam", icone: '\u{e330}', cor: 0x64d2ff, depois: Depois::Nada,
+    Aj { id: "fundo", grupo: "sistema", nome: "Apps da Store fora do segundo plano", desc: "Eles param de rodar escondidos. O Spotify da Store também para de tocar", icone: '\u{e330}', cor: 0x64d2ff, depois: Depois::Nada,
         ac: &[Dw(U, r"Software\Microsoft\Windows\CurrentVersion\BackgroundAccessApplications", "GlobalUserDisabled", 1, Some(0))],
-        rec: |p| if p.build >= 22000 { opc("No Windows 11 isso é por app") } else if p.ram_gb() <= 8 { sim(&format!("Com {} GB de RAM cada app conta", p.ram_gb())) } else { sim("Menos coisa rodando à toa") } },
+        rec: |p| if spotify_da_loja() { nao("Você usa o Spotify da Store, e ele ficaria mudo") } else if p.build >= 22000 { opc("No Windows 11 isso é por app") } else if p.ram_gb() <= 8 { sim(&format!("Com {} GB de RAM cada app conta", p.ram_gb())) } else { sim("Menos coisa rodando à toa") } },
     Aj { id: "atraso", grupo: "sistema", nome: "Abrir programas do início sem espera", desc: "O Windows segura uns segundos antes de abrir o que inicia junto", icone: '\u{e3fe}', cor: 0xff9f0a, depois: Depois::Reiniciar,
         ac: &[Dw(U, r"Software\Microsoft\Windows\CurrentVersion\Explorer\Serialize", "StartupDelayInMSec", 0, None)],
         rec: |p| if p.ssd == Some(false) { nao("No HD essa espera ajuda o PC a respirar") } else if p.ssd.is_none() { opc("Bom com SSD. Não consegui ler o tipo do seu disco") } else { sim("Com SSD não precisa esperar") } },
@@ -207,6 +207,10 @@ impl Ac {
     }
 }
 
+/// O Spotify da Microsoft Store precisa de permissao para tocar em segundo plano.
+pub fn spotify_da_loja() -> bool { std::env::var_os("LOCALAPPDATA").is_some_and(|d| std::fs::read_dir(PathBuf::from(d).join("Packages")).into_iter().flatten().flatten().any(|e| e.file_name().to_string_lossy().starts_with("SpotifyAB.SpotifyMusic"))) }
+/// Quem ligou o ajuste antes de sabermos disso: desfaz, para a musica voltar.
+pub fn soltar_spotify() { if spotify_da_loja() { if let Some(a) = LISTA.iter().find(|a| a.id == "fundo") { if a.ligado() && a.chaves().iter().any(|c| guardados().contains_key(c)) && a.por(false).is_ok() { let _ = std::fs::write(dados().join("recado.txt"), "O Spotify pode tocar no fundo de novo"); } } } }
 impl Aj {
     /// Tudo que ele mexe nao existe neste Windows (comum em versoes enxutas).
     pub fn ausente(&self) -> bool { self.ac.iter().all(|a| matches!(a, Sv(s, ..) if reg::dw(M, &servico(s), "Start").is_none())) }

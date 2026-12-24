@@ -69,7 +69,8 @@ unsafe fn tocar(h: HWND, im: &mut crate::clipe::Imagem, mut p: Peca) {
     let mut vis = false;
     loop {
         let t = (t0.elapsed().as_secs_f32() * 1000.0 / p.ms).min(1.0);
-        d[(suja.0 * w) as usize..(suja.1 * w) as usize].fill(0);
+        let (de, ate) = (suja.0.clamp(0, a), suja.1.clamp(0, a)); // a janela pode acabar fora da area
+        if ate > de { d[(de * w) as usize..(ate * w) as usize].fill(0); }
         let op;
         let q = if volta { 1.0 - t } else { t };
         let rel = |r: &RECT| ((r.left - area.left) as f32, (r.top - area.top) as f32, larg(r) as f32, alt(r) as f32);

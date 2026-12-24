@@ -294,8 +294,8 @@ impl Casca {
             Ev::Andou => { self.clipe.oculto = self.jogo; let (on, onde, pausa) = (self.cfg.b("clipes", true), self.cfg.s("clipe_onde", "papel"), self.cfg.s("musica_pausa", "20")); self.clipe.tempo(on, &onde, pausa.parse().unwrap_or(f64::MAX)); }
             Ev::Clipe(v, s) => if let Some(c) = self.clipe.disse(v, &s) { if c != self.cheia { self.cheia = c; self.mostrar(); } },
             Ev::Clima(t) => { self.ilha.tempo = Some(*t); crate::ilha::mudar(self); }
-            Ev::Aviso(a) => if !a.app.to_lowercase().contains("discord") { let ms = self.cfg.n("aviso_tempo", 5) * 1000; crate::ilha::avisar(self, crate::ilha::Tipo::App { app: a.app, titulo: a.titulo, texto: a.texto }, ms as u64); },
-            Ev::Uso(d) => { let io = self.uso.io; self.uso = Uso { io, ..d }; self.topo.f.suja |= self.cfg.b("ver_stats", false) || self.cfg.b("ver_rede", false); self.ilha.f.suja |= self.ilha.aberta; if let Some(p) = &mut self.painel { p.f.suja = true; } if let Some(t) = &mut self.tar { t.uso(&d); } }
+            Ev::Aviso(a) => if !a.app.to_lowercase().contains("discord") && !self.cfg.b("perturbe", false) { let ms = self.cfg.n("aviso_tempo", 5) * 1000; crate::ilha::avisar(self, crate::ilha::Tipo::App { app: a.app, titulo: a.titulo, texto: a.texto }, ms as u64); },
+            Ev::Uso(d) => { let io = self.uso.io; self.uso = Uso { io, ..d }; self.topo.f.suja |= self.cfg.b("ver_uso", true) || self.cfg.b("ver_rede", false); self.ilha.f.suja |= self.ilha.aberta; if let Some(p) = &mut self.painel { p.f.suja = true; } if let Some(t) = &mut self.tar { t.uso(&d); } }
             Ev::Volume(v) => { self.topo.f.suja = true; if let Some(p) = &mut self.painel { p.f.suja = true; } if self.painel.is_none() { crate::ilha::avisar(self, crate::ilha::Tipo::Volume(v), 1400); } }
             Ev::Apps(l) => { self.apps = l; if let Some(p) = &mut self.painel { p.f.suja = true; } }
             Ev::Janelas(l) => { janelas::lista(&l); crate::dock::janelas(self, l); }
@@ -347,7 +347,7 @@ impl Casca {
             }
         }
         if [15, 40].contains(&self.volta) || self.volta % 300 == 0 { self.ver_ray(); }
-        if (self.volta % 300 == 5 || self.volta == 55) && mon::LENDO.load(Relaxed) && self.cfg.b("avisos", true) { let a = mon::APPS.lock().unwrap().clone().unwrap_or_default(); std::thread::spawn(move || win::faixas(true, &a)); }
+        if (self.volta % 300 == 5 || self.volta == 55) && mon::LENDO.load(Relaxed) && (self.cfg.b("avisos", true) || self.cfg.b("perturbe", false)) { let a = mon::APPS.lock().unwrap().clone().unwrap_or_default(); std::thread::spawn(move || win::faixas(true, &a)); }
         if self.volta % 25 == 0 {
             if self.cfg.b("esconder_icones", false) { self.area(false); } // o Windows as vezes mostra os icones de novo
             if self.cfg.b("mostra_barra", true) && win::area_util().top <= win::principal().top { win::liberar_topo(b); self.reservar(); } // o Explorer reiniciou
@@ -397,14 +397,14 @@ impl Casca {
     }
     /// Grava uma opcao mudada aqui mesmo.
     pub fn gravar(&mut self, m: &[(&str, Value)]) { self.cfg.por(m); self.hora = hora_cfg(); }
-    fn mudou(&mut self, k: &str) {
+    pub fn mudou(&mut self, k: &str) {
         let v = self.cfg.b(k, k != "esconder_icones");
         match k {
             "mostra_barra" => if v { self.reservar(); } else { win::liberar_topo(self.topo.f.h); },
             "mostra_dock" => if v { win::esconder_barra(); } else { win::mostrar_barra(); }, // sem o dock, a barra de tarefas volta
             "esconder_icones" => self.area(!v), "autostart" => autostart(v),
             "clipes" | "clipe_onde" => self.clipe.fim(), // abre de novo do jeito escolhido
-            "avisos" => { let l = v && mon::LENDO.load(Relaxed); let a = mon::APPS.lock().unwrap().clone().unwrap_or_default(); win::faixas(l, &a); }
+            "avisos" | "perturbe" => { let l = (self.cfg.b("avisos", true) && mon::LENDO.load(Relaxed)) || self.cfg.b("perturbe", false); let a = mon::APPS.lock().unwrap().clone().unwrap_or_default(); win::faixas(l, &a); }
             "cidade" | "lat" | "lon" => mon::lugar(&self.cfg.s("cidade", ""), self.cfg.f("lat", 0.0), self.cfg.f("lon", 0.0)),
             _ => {}
         }
