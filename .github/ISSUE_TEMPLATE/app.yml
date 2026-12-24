@@ -1,0 +1,17 @@
+name: Sugerir um app para a loja
+description: Só entram programas de código aberto feitos em Rust, com versão para Windows
+title: "[App] "
+body:
+  - type: input
+    id: repo
+    attributes:
+      label: Endereço no GitHub
+      placeholder: https://github.com/dono/projeto
+    validations:
+      required: true
+  - type: textarea
+    id: sobre
+    attributes:
+      label: O que ele faz?
+    validations:
+      required: true

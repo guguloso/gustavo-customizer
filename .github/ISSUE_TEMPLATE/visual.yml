@@ -1,0 +1,17 @@
+name: Publicar um visual
+description: Compartilhe o seu script para aparecer na Comunidade do app
+title: "[Visual] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Troque o nome no título (depois de `[Visual]`) e confira o código. Ao criar, ele aparece no app em **Visuais > Comunidade** em alguns minutos.
+        Para tirar do ar, feche esta issue.
+  - type: textarea
+    id: codigo
+    attributes:
+      label: Código
+      description: O conteúdo do arquivo .visual
+      render: js
+    validations:
+      required: true
