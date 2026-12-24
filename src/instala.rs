@@ -122,15 +122,16 @@ fn atalhos() -> [Option<PathBuf>; 2] {
     let mesa = unsafe { use windows::Win32::{System::Com::CoTaskMemFree, UI::Shell::*}; SHGetKnownFolderPath(&FOLDERID_Desktop, KF_FLAG_DEFAULT, None).ok().and_then(|p| { let s = p.to_string().ok(); CoTaskMemFree(Some(p.0 as *const _)); s }).map(|s| PathBuf::from(s).join("Gustavo Customizer.lnk")) };
     [menu, mesa]
 }
-fn atalho(onde: &Path) -> bool {
+fn atalho(onde: &Path) -> bool { atalho_para(&programa(), &destino(), onde, "Barra, dock, papel de parede e otimização") }
+pub fn atalho_para(alvo: &Path, pasta: &Path, onde: &Path, sobre: &str) -> bool {
     use windows::core::{Interface, HSTRING};
     use windows::Win32::{System::Com::*, UI::Shell::*};
     (|| unsafe {
         if let Some(d) = onde.parent() { let _ = std::fs::create_dir_all(d); }
         let s: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
-        s.SetPath(&HSTRING::from(programa().as_os_str()))?;
-        s.SetWorkingDirectory(&HSTRING::from(destino().as_os_str()))?;
-        s.SetDescription(w!("Barra, dock, papel de parede e otimização"))?;
+        s.SetPath(&HSTRING::from(alvo.as_os_str()))?;
+        s.SetWorkingDirectory(&HSTRING::from(pasta.as_os_str()))?;
+        s.SetDescription(&HSTRING::from(sobre))?;
         s.cast::<IPersistFile>()?.Save(&HSTRING::from(onde.as_os_str()), true)
     })().is_ok()
 }

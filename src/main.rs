@@ -1,5 +1,9 @@
 #![windows_subsystem = "windows"]
-mod acoes; mod atualiza; mod janelinha; mod oficina; mod alttab; mod ajustes; mod apps; mod barra; mod basicos; mod captura; mod casca; mod cena; mod clipe; mod dock; mod energia; mod fundo; mod gravador; mod hub; mod ic; mod ilha; mod instala; mod janelas; mod memoria; mod mesa; mod midia; mod monitores; mod msi; mod paginas; mod paineis; mod palco; mod papel; mod particulas; mod pc; mod programas; mod quedas; mod raycast; mod reg; mod regras; mod script; mod seletor; mod shader; mod som; mod sons; mod tarefas; mod terminal; mod texto; mod tiles; mod topo; mod video; mod we; mod win; mod ui;
+mod acoes; mod atualiza; mod janelinha; mod oficina; mod alttab; mod ajustes; mod apps; mod barra; mod basicos; mod bandeja; mod camada; mod clipador; mod mp4;
+mod visual;
+mod yt;
+mod loja;
+mod tocador; mod captura; mod casca; mod cena; mod clipe; mod dock; mod energia; mod fundo; mod gravador; mod hub; mod ic; mod ilha; mod instala; mod janelas; mod memoria; mod mesa; mod midia; mod musicas; mod monitores; mod msi; mod paginas; mod paineis; mod palco; mod papel; mod particulas; mod pc; mod programas; mod quedas; mod raycast; mod reg; mod regras; mod script; mod seletor; mod shader; mod som; mod sons; mod tarefas; mod terminal; mod texto; mod tiles; mod topo; mod video; mod we; mod win; mod ui;
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::time::Instant;
 use ui::*;
@@ -11,7 +15,7 @@ use windows::core::w;
 
 #[global_allocator] static MEM: quedas::Contado = quedas::Contado;
 pub const NOME: &str = "Gustavo Customizer";
-pub enum Msg { Pc(Box<pc::Pc>), Apps(Result<Vec<apps::App>, String>), Aviso(String, bool), Temp(u64, u32), Removido(String, Result<(), String>), Fim, Papeis(Vec<papel::Papel>), Baixando(String), Teclas, Dock, Hub(paginas::papel_pg::HubMsg) }
+pub enum Msg { Pc(Box<pc::Pc>), Apps(Result<Vec<apps::App>, String>), Aviso(String, bool), Temp(u64, u32), Removido(String, Result<(), String>), Fim, Papeis(Vec<papel::Papel>), Baixando(String), Teclas, Dock, Acorda, Clipes(paginas::clipes_pg::CMsg), Vis(paginas::visuais_pg::VMsg), Mus(paginas::musicas_pg::MMsg), Hub(paginas::papel_pg::HubMsg) }
 #[derive(Clone)]
 pub struct Correio { tx: Sender<Msg>, h: isize }
 impl Correio {
@@ -24,6 +28,8 @@ pub struct Janela { pub ui: Ui, pub app: paginas::App, rx: Receiver<Msg>, ult: I
 static mut J: Option<Janela> = None;
 #[allow(static_mut_refs)]
 fn j() -> Option<&'static mut Janela> { unsafe { J.as_mut() } }
+
+pub fn hwnd() -> HWND { unsafe { FindWindowW(w!("VisualCleanApp"), None).unwrap_or_default() } }
 
 fn main() {
     let arg: Vec<String> = std::env::args().skip(1).collect();
@@ -38,6 +44,8 @@ fn main() {
         }
         return;
     }
+    #[cfg(feature = "teste")] if arg.first().is_some_and(|a| a == "--som-teste") { let t = som::agora(); let p = std::path::Path::new(&arg[1]); let v = som::do_video(p); eprintln!("som: {:?} quadros em {:.2} s", v.as_ref().map(|v| v.len()), som::agora() - t); if let (Some(v), Some(b)) = (v, arg.get(2).and_then(|p| std::fs::read(p).ok())) { let r = som::abrir(&b); for i in [500usize, 4000, 9000] { eprintln!("som: trecho em {} casa em {:?}", i as f32 / 100.0, som::casar(&v, &r[i..i + 500], 0.0, 1e6)); } } return; }
+    #[cfg(feature = "teste")] if arg.first().is_some_and(|a| a == "--loja-teste") { unsafe { let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED); } for a in loja::lista().iter().filter(|a| arg.contains(&a.nome)) { eprintln!("{} -> {:?} | {:?}", a.nome, loja::instalar(a, &|_, _| ()), loja::estado(a)); if arg.iter().any(|x| x == "tirar") { eprintln!("tirou {:?} {:?}", loja::tirar(a), loja::estado(a)); } } return; }
     #[cfg(feature = "teste")] if arg.first().is_some_and(|a| a == "--importar") { let r = papel::do_link(&arg[1], &|_, _| {}).map(|p| match p { papel::Pedido::Pronto(p) => format!("{p:?} {:?}", papel::aplicar(&p)), _ => "steam".into() }); let _ = std::fs::write("Z:\\tmp\\imp.txt", format!("{r:?}")); return; }
     #[cfg(feature = "teste")] if arg.first().is_some_and(|a| a == "--medir") { unsafe { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); let _ = windows::Win32::Media::MediaFoundation::MFStartup(windows::Win32::Media::MediaFoundation::MF_VERSION, 0); } let r = cena::medir(std::path::Path::new(&arg[1]), Some(std::path::Path::new(&arg[2])), 1920, 1080, 24); let _ = std::fs::write(&arg[3], r.unwrap_or_else(|e| e)); std::process::exit(0); }
     if arg.first().is_some_and(|a| a == "--apagar") { return instala::apagar(arg.get(1).and_then(|p| p.parse().ok()).unwrap_or(0)); }
@@ -54,6 +62,7 @@ fn main() {
     if arg.first().is_some_and(|a| a == "--motor") { return papel::motor(); }
     if arg.first().is_some_and(|a| a == "--fundo") { return fundo::abrir(); }
     if arg.first().is_some_and(|a| a == "--acao") { return fundo::pedir(arg.get(1).map_or("", |s| s)); }
+    if arg.first().is_some_and(|a| a == "--clipes") { return if arg.get(1).is_some_and(|a| a == "prova") { clipador::fazer_prova() } else { clipador::abrir() }; }
     if arg.first().is_some_and(|a| a == "--print") { return captura::abrir(arg.get(1).map_or("area", |s| s)); }
     if arg.first().is_some_and(|a| a == "--gravar") { return if arg.get(1).is_some_and(|a| a == "area") { if !gravador::parar_aberta() { captura::abrir("gravar"); } } else { gravador::tela() }; }
     if arg.first().is_some_and(|a| a == "--sons") { sons::arrumar(); return; }

@@ -17,19 +17,19 @@ fn some(n: &str) { let _ = std::fs::remove_file(dados().join(n)); }
 fn achar(pai: Option<HWND>, dep: Option<HWND>, c: PCWSTR) -> Option<HWND> { unsafe { FindWindowExW(pai, dep, c, None) }.ok().filter(|h| !h.is_invalid()) }
 
 // barra de tarefas original ------------------------------------------------
-fn barras() -> Vec<HWND> { let mut v: Vec<HWND> = achar(None, None, w!("Shell_TrayWnd")).into_iter().collect(); let mut h = None; while let Some(n) = achar(None, h, w!("Shell_SecondaryTrayWnd")) { v.push(n); h = Some(n); } v }
+fn barras() -> Vec<HWND> { let mut v: Vec<HWND> = crate::bandeja::real().into_iter().collect(); let mut h = None; while let Some(n) = achar(None, h, w!("Shell_SecondaryTrayWnd")) { v.push(n); h = Some(n); } v }
 fn abd(h: Option<HWND>) -> APPBARDATA { APPBARDATA { cbSize: size_of::<APPBARDATA>() as u32, hWnd: h.unwrap_or_default(), ..Default::default() } }
 fn abm(m: u32, d: &mut APPBARDATA) -> usize { unsafe { SHAppBarMessage(m, d) } }
 pub fn barra_apareceu() -> bool { barras().iter().any(|h| unsafe { IsWindowVisible(*h) }.as_bool()) }
 pub fn esconder_barra() {
     let e = abm(ABM_GETSTATE, &mut abd(None));
     if !dados().join("barra_original.json").exists() { grava("barra_original.json", &json!({"estado": e})); } // se ja existe, veio de uma queda: vale o primeiro
-    if e != 1 { let mut d = abd(achar(None, None, w!("Shell_TrayWnd"))); d.lParam = LPARAM(1); abm(ABM_SETSTATE, &mut d); }
+    if e != 1 { let mut d = abd(crate::bandeja::real()); d.lParam = LPARAM(1); abm(ABM_SETSTATE, &mut d); }
     for h in barras() { unsafe { if IsWindowVisible(h).as_bool() { let _ = ShowWindow(h, SW_HIDE); } } }
 }
 pub fn mostrar_barra() {
     let e = json_de("barra_original.json").and_then(|v| v["estado"].as_i64()).unwrap_or(2);
-    let mut d = abd(achar(None, None, w!("Shell_TrayWnd")));
+    let mut d = abd(crate::bandeja::real());
     d.lParam = LPARAM(e as isize);
     abm(ABM_SETSTATE, &mut d);
     some("barra_original.json");
@@ -146,7 +146,7 @@ pub fn tela_cheia() -> bool {
         let mut m = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
         if !GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTOPRIMARY), &mut m).as_bool() || m.dwFlags & 1 == 0 { return false; }
         let (a, r) = (retangulo(h), m.rcMonitor);
-        a.left <= r.left && a.top <= r.top && a.right >= r.right && a.bottom >= r.bottom
+        a.left <= r.left + 1 && a.top <= r.top + 1 && a.right >= r.right - 1 && a.bottom >= r.bottom - 1
     }
 }
 pub fn no_topo(h: HWND) { unsafe { let _ = SetWindowPos(h, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); } }
@@ -292,7 +292,7 @@ pub fn icone_arquivo(e: &str) -> Option<Foto> {
         r
     }
 }
-unsafe fn de_icone(hi: HICON) -> Option<Foto> {
+pub unsafe fn de_icone(hi: HICON) -> Option<Foto> {
     let mut i = ICONINFO::default();
     GetIconInfo(hi, &mut i).ok()?;
     let mut b = BITMAP::default();

@@ -1,7 +1,7 @@
 //! Alt+Tab em vidro fosco no meio da tela: com a previa de cada janela, como o do Windows, ou so os icones, como o do macOS.
 //! Em jogo de tela cheia o Alt+Tab do Windows continua valendo, porque e o unico que sai dele com seguranca.
 use crate::casca::*;
-use crate::{ui::*, win::{self, Foto}};
+use crate::{ic, ui::*, win::{self, Foto}};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
@@ -61,12 +61,12 @@ pub fn ligar(on: bool) {
 }
 
 struct App { nome: String, exe: String, png: PathBuf, hs: Vec<isize>, ts: Vec<String>, j: usize, z: Fis, prop: f32, foto: Option<Foto>, bm: Option<ID2D1Bitmap>, vi: Fis }
-pub struct Alternar { pub f: Folha, l: Vec<App>, sel: usize, on: bool, desde: Instant, op: Fis, re: [Fis; 4], cels: Vec<R>, alt: f32, previa: bool, minis: HashMap<isize, Foto>, vez: u32, fundo: Option<Foto>, bf: Option<ID2D1Bitmap>, placa: (i32, i32), tela: RECT, rato: (i32, i32), ap: Option<usize> }
+pub struct Alternar { pub f: Folha, l: Vec<App>, sel: usize, on: bool, desde: Instant, op: Fis, re: [Fis; 4], cels: Vec<R>, alt: f32, previa: bool, minis: HashMap<isize, Foto>, vez: u32, fundo: Option<Foto>, bf: Option<ID2D1Bitmap>, placa: (i32, i32), tela: RECT, rato: (i32, i32), ap: Option<usize>, xis: bool }
 const PAD: f32 = 20.0; // dentro do vidro
 const SOM: f32 = 26.0; // sombra em volta
 const PE: f32 = 34.0; // linha do nome
 impl Alternar {
-    pub fn novo() -> Alternar { Alternar { f: Folha::nova("Alternar", false), l: vec![], sel: 0, on: false, desde: Instant::now(), op: Fis::nova(0.0, 900.0, 58.0), re: [Fis::nova(0.0, 700.0, 46.0); 4], cels: vec![], alt: 150.0, previa: true, minis: HashMap::new(), vez: 0, fundo: None, bf: None, placa: (0, 0), tela: RECT::default(), rato: (0, 0), ap: None } }
+    pub fn novo() -> Alternar { Alternar { f: Folha::nova("Alternar", false), l: vec![], sel: 0, on: false, desde: Instant::now(), op: Fis::nova(0.0, 900.0, 58.0), re: [Fis::nova(0.0, 700.0, 46.0); 4], cels: vec![], alt: 150.0, previa: true, minis: HashMap::new(), vez: 0, fundo: None, bf: None, placa: (0, 0), tela: RECT::default(), rato: (0, 0), ap: None, xis: false } }
     /// Tamanho do icone: 96, menos quando nao cabe.
     fn lado(&self) -> f32 { let w = (self.tela.right - self.tela.left) as f32 / self.f.esc() * 0.92 - 2.0 * PAD; (w / self.l.len().max(1) as f32 / 1.14).clamp(34.0, 96.0) }
     fn passo(&self) -> f32 { (self.lado() * 1.14).round() }
@@ -105,6 +105,9 @@ impl Alternar {
         }
         self.f.por(t.left + ((t.right - t.left) as f32 - w * e) as i32 / 2, t.top + ((t.bottom - t.top) as f32 - h * e) as i32 / 2, (w * e).ceil() as i32, (h * e).ceil() as i32);
     }
+    /// O X de fechar: na previa fica na linha do titulo; nos icones, no canto de cima.
+    fn x(&self, k: usize) -> R { let c = self.cel(k); if self.previa { r(c.x + c.w - MAR - 21.0, c.y + 6.0, 21.0, 21.0) } else { r(c.x + 1.0, c.y + 1.0, 20.0, 20.0) } }
+    fn no_x(&self, p: (f32, f32)) -> Option<usize> { (0..self.cels.len()).find(|k| *k == self.sel && self.x(*k).dentro(-3.0).tem(p)) }
     fn sob(&self, p: (f32, f32)) -> Option<usize> { self.cels.iter().position(|q| q.tem(p)) }
     /// A celula mais perto na linha de cima ou de baixo.
     fn linha(&self, d: i32) -> usize {
@@ -296,6 +299,15 @@ pub fn quadro(c: &mut Casca) -> bool {
         if let Some(b) = &bf { u.bmp2(b, r(0.0, 0.0, w, h), None, 1.0); }
         u.mao = g.sob(g.f.mouse).is_some();
         // o realce desliza de um para o outro
+        let xis = |u: &mut Ui, k: usize, x: &App| {
+            let o = x.z.v.clamp(0.0, 1.0);
+            if o < 0.02 { return; }
+            let q = g.x(k);
+            let s = g.no_x(g.f.mouse) == Some(k);
+            let (cx, cy, d) = (q.x + q.w / 2.0, q.y + q.h / 2.0, q.w / 2.0 * if s && g.xis { 0.88 } else { 1.0 });
+            u.bola(cx, cy, d, if s { Cor(0xff453a, o) } else if g.previa { Cor(BR, 0.16 * o) } else { Cor(if claro() { 0xffffff } else { 0x3a3a3e }, 0.96 * o) });
+            u.ico(cx, cy, 11.0, ic::XIS, if s { Cor(0xfffffe, o) } else { Cor(BR, 0.85 * o) });
+        };
         let m = r(g.re[0].v, g.re[1].v, g.re[2].v, g.re[3].v);
         if g.previa {
             u.ret(m, 14.0, Cor(BR, if claro() { 0.12 } else { 0.15 }));
@@ -305,7 +317,7 @@ pub fn quadro(c: &mut Casca) -> bool {
                 let f = if g.ap == Some(k) { 0.97 } else { 1.0 };
                 if f < 1.0 { u.escala(c.x + c.w / 2.0, c.y + c.h / 2.0, f); }
                 u.foto(&x.png.to_string_lossy(), r(c.x + MAR, c.y + 6.0, 21.0, 21.0), 0.0);
-                u.txt(r(c.x + MAR + 27.0, c.y + 6.0, c.w - 2.0 * MAR - 28.0, 21.0), if x.ts[0].is_empty() { &x.nome } else { &x.ts[0] }, 12.0, 500, Cor(BR, 0.72 + 0.24 * x.z.v), Al::E);
+                u.txt(r(c.x + MAR + 27.0, c.y + 6.0, c.w - 2.0 * MAR - 28.0 - 25.0 * x.z.v.clamp(0.0, 1.0), 21.0), if x.ts[0].is_empty() { &x.nome } else { &x.ts[0] }, 12.0, 500, Cor(BR, 0.72 + 0.24 * x.z.v), Al::E);
                 let q = r(c.x + MAR, c.y + CAB, c.w - 2.0 * MAR, g.alt);
                 if x.vi.v < 1.0 { // ainda sem previa: o icone grande no lugar
                     u.ret(q, 8.0, Cor(BR, 0.07));
@@ -320,6 +332,7 @@ pub fn quadro(c: &mut Casca) -> bool {
                     u.ret_com(q, 8.0, t.as_ref());
                 }
                 u.borda(q, 8.0, Cor(BR, 0.13), 1.0);
+                xis(u, k, x);
                 if f < 1.0 { u.escala(0.0, 0.0, 1.0); }
             }
             return;
@@ -331,6 +344,7 @@ pub fn quadro(c: &mut Casca) -> bool {
             let d = t * (0.90 + 0.05 * x.z.v) * if g.ap == Some(k) { 0.94 } else { 1.0 };
             let c = g.cel(k);
             u.foto(&x.png.to_string_lossy(), r(c.x + (p - d) / 2.0, y + (p - d) / 2.0, d, d), 0.0);
+            xis(u, k, x);
         }
         // nome embaixo do escolhido, sem sair do vidro
         let x = &g.l[g.sel];
@@ -360,6 +374,8 @@ pub fn entrada(c: &mut Casca, e: Ent, p: (f32, f32)) {
     match e {
         // o mouse parado embaixo da fileira nao escolhe nada; so quando ele anda
         Ent::Move if cursor() != a.rato => { a.rato = cursor(); if let Some(k) = k { if k != a.sel { a.sel = k; a.realcar(false); a.f.suja = true; } } }
+        Ent::Baixa(Bt::E) if a.no_x(p).is_some() => { a.xis = true; a.f.suja = true; }
+        Ent::Sobe(Bt::E) if a.xis => { a.xis = false; a.f.suja = true; if a.no_x(p).is_some() { tecla(c, Q::Fechar); } }
         Ent::Baixa(Bt::E) => a.ap = k,
         Ent::Sobe(Bt::E) => { let x = a.ap.take(); if x.is_some() && x == k { a.sel = k.unwrap(); ABERTO.store(false, Relaxed); tecla(c, Q::Vai); } }
         Ent::Sobe(Bt::M) => if let Some(k) = k { a.sel = k; a.realcar(false); tecla(c, Q::Sair); },

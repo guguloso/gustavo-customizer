@@ -32,13 +32,14 @@ pub fn quadro(c: &mut Casca) -> bool {
     let mut vivo = p.ab.passo(dt, 0.004) | p.tq.f.passo(dt, 0.002);
     if p.saindo && p.ab.v < 0.04 { let (t, n) = (p.tipo, p.pend); c.painel = None; c.painel_fechou(t); if let Some(n) = n { c.fazer(n); } return true; }
     let n = c.apps.len().min(7);
-    let (w, h) = if p.tipo == 1 { (336.0, 292.0) } else { (340.0, 166.0 + n.max(1) as f32 * 40.0) };
+    let bj = if p.tipo == 3 { crate::bandeja::lista() } else { vec![] };
+    let (w, h) = if p.tipo == 3 { crate::bandeja::tamanho(bj.len()) } else if p.tipo == 1 { (336.0, 292.0) } else { (340.0, 166.0 + n.max(1) as f32 * 40.0) };
     let e = p.f.esc();
     let (pw, ph) = ((w * e) as i32, (h * e) as i32);
     let x = (p.x - pw / 2).clamp(p.tela.left + 2, p.tela.right - pw - 2); // nasce embaixo do icone clicado
     p.f.por(x, p.y + 2 - ((1.0 - p.ab.v) * 10.0 * e) as i32, pw, ph);
     p.f.op = p.ab.v.clamp(0.0, 1.0);
-    let (tipo, k, ap) = (p.tipo, p.tq.f.v, p.ap);
+    let (tipo, k, ap, bap) = (p.tipo, p.tq.f.v, p.ap, p.preso);
     let (uso, vol) = (c.uso, mon::VOL.load(Relaxed));
     let mut linhas: Vec<(String, String, i32)> = vec![];
     if tipo == 2 { for (e, v) in c.apps.iter().take(7) { let n = win::nome_app(e); linhas.push((c.tiles.icone(&mut c.ui, &c.cfg, e, &n, "", Some("iOS")).to_string_lossy().into(), n, *v)); } }
@@ -47,6 +48,7 @@ pub fn quadro(c: &mut Casca) -> bool {
         sombra(u, q, 18.0, 8, 0.027);
         u.ret(q, 18.0, Cor(0x1c1c1f, 0.97)); u.borda(q, 18.0, Cor(BR, 0.13), 1.0);
         let hv = |u: &Ui, q: R| Cor(BR, if q.tem(u.mouse) { 0.12 } else { 0.067 });
+        if tipo == 3 { return crate::bandeja::desenhar(u, &bj, bap, w, h); }
         if tipo == 1 {
             let rs = rets();
             for ((q, n), (_, i, t, s)) in rs.iter().zip(BL) {
@@ -83,6 +85,16 @@ pub fn entrada(c: &mut Casca, e: Ent, p: (f32, f32)) {
     let napps = c.apps.len().min(7);
     let Some(q) = &mut c.painel else { return };
     if q.saindo { return; }
+    if q.tipo == 3 {
+        let l = crate::bandeja::lista();
+        let k = crate::bandeja::sob(&l, p);
+        match e {
+            Ent::Baixa(Bt::E) => q.preso = k,
+            Ent::Sobe(b) => { let a = q.preso.take(); if let Some(k) = k { if b != Bt::E || a == Some(k) { if crate::bandeja::toque(&l, k, b) { q.fechar(); } } } }
+            _ => {}
+        }
+        return;
+    }
     if q.tipo == 1 {
         let n = rets().into_iter().find(|r| r.0.tem(p)).map(|r| r.1);
         match e { Ent::Baixa(Bt::E) => { q.ap = n; if n.is_some() { q.tq.apertar(); } } Ent::Sobe(Bt::E) => { q.tq.soltar(); if n.is_some() && n == q.ap { q.pend = n; c.em(90, |c| if let Some(p) = &mut c.painel { p.fechar(); }); } } _ => {} } // deixa o toque aparecer antes de fechar

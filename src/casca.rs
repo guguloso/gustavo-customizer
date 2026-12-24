@@ -13,7 +13,7 @@ use windows::Win32::Graphics::{Dwm::DwmFlush, Gdi::*};
 use windows::Win32::System::{Com::*, LibraryLoader::GetModuleHandleW, Threading::*};
 use windows::Win32::UI::{Controls::WM_MOUSELEAVE, HiDpi::*, Input::KeyboardAndMouse::*, WindowsAndMessaging::*};
 
-pub enum Ev { Midia, Letra, Andou, Clipe(u32, String), Clima(Box<mon::Tempo>), Aviso(mon::Aviso), Uso(Uso), Volume(i32), Apps(Vec<(String, i32)>), Janelas(Vec<win::Jan>), Procs(Box<crate::tarefas::Lido>), Cidade(Result<(String, f64, f64), String>), Ray(bool), Icones, Troca(crate::alttab::Q), Retrato(isize, win::Foto) }
+pub enum Ev { Midia, Letra, Andou, Clipe(u32, String), Clima(Box<mon::Tempo>), Aviso(mon::Aviso), Uso(Uso), Volume(i32), Apps(Vec<(String, i32)>), Janelas(Vec<win::Jan>), Procs(Box<crate::tarefas::Lido>), Cidade(Result<(String, f64, f64), String>), Ray(bool), Icones, Troca(crate::alttab::Q), Retrato(isize, win::Foto), Bandeja }
 static CORREIO: Mutex<Option<Sender<Ev>>> = Mutex::new(None);
 static ALVO: AtomicIsize = AtomicIsize::new(0);
 pub fn avisar(e: Ev) { if let Some(t) = &*CORREIO.lock().unwrap() { let _ = t.send(e); } unsafe { let _ = PostMessageW(Some(HWND(ALVO.load(Relaxed) as *mut _)), WM_APP, WPARAM(0), LPARAM(0)); } }
@@ -136,7 +136,7 @@ pub type Acao = Box<dyn FnOnce(&mut Casca)>;
 pub struct Casca {
     pub ui: Ui, pub cfg: Cfg, hora: Option<std::time::SystemTime>, pub tiles: Tiles, rx: Receiver<Ev>,
     pub topo: crate::topo::Topo, pub dock: crate::dock::Dock, pub ilha: crate::ilha::Ilha, pub painel: Option<crate::paineis::Painel>, pub menu: Option<crate::paineis::Menu>, pub progs: crate::programas::Programas, pub alt: crate::alttab::Alternar, pub tar: Option<crate::tarefas::Tarefas>,
-    pub uso: Uso, pub apps: Vec<(String, i32)>, clipe: midia::Clipe, jogo: bool, cheia: bool, bandeja: bool, volta: u32, ray: bool, meu_atalho: bool, pub sair: bool, depois: Vec<(Instant, Acao)>, fechou: (u8, Instant), rodou: Instant, exe: Option<std::time::SystemTime>,
+    pub vis: crate::visual::Visual, pub uso: Uso, pub apps: Vec<(String, i32)>, clipe: midia::Clipe, jogo: bool, cheia: bool, bandeja: bool, volta: u32, ray: bool, meu_atalho: bool, pub sair: bool, depois: Vec<(Instant, Acao)>, fechou: (u8, Instant), rodou: Instant, exe: Option<std::time::SystemTime>,
 }
 fn trava() -> Option<HANDLE> { unsafe { let m = CreateMutexW(None, false, w!("VisualClean_unica")).ok()?; if GetLastError() == ERROR_ALREADY_EXISTS { let _ = CloseHandle(m); return None; } Some(m) } }
 pub fn hora_cfg() -> Option<std::time::SystemTime> { std::fs::metadata(dados().join("config.json")).and_then(|m| m.modified()).ok() }
@@ -174,10 +174,11 @@ impl Casca {
         let cfg = Cfg::ler();
         let topo = crate::topo::Topo::novo();
         ALVO.store(topo.f.h.0 as isize, Relaxed);
-        Ok(Casca { ui, hora: hora_cfg(), tiles: Tiles::default(), rx, topo, dock: crate::dock::Dock::novo(), ilha: crate::ilha::Ilha::nova(), painel: None, menu: None, progs: crate::programas::Programas::novo(), alt: crate::alttab::Alternar::novo(), tar: None, uso: Uso::default(), apps: vec![], clipe: Default::default(), jogo: false, cheia: false, bandeja: false, volta: 0, ray: false, meu_atalho: false, sair: false, depois: vec![], fechou: (0, Instant::now()), rodou: Instant::now(), exe: crate::fundo::hora_exe(), cfg })
+        Ok(Casca { ui, hora: hora_cfg(), tiles: Tiles::default(), rx, topo, dock: crate::dock::Dock::novo(), ilha: crate::ilha::Ilha::nova(), painel: None, menu: None, progs: crate::programas::Programas::novo(), alt: crate::alttab::Alternar::novo(), tar: None, vis: Default::default(), uso: Uso::default(), apps: vec![], clipe: Default::default(), jogo: false, cheia: false, bandeja: false, volta: 0, ray: false, meu_atalho: false, sair: false, depois: vec![], fechou: (0, Instant::now()), rodou: Instant::now(), exe: crate::fundo::hora_exe(), cfg })
     }
     fn vestir(&self) { let a = self.cfg.s("acento", "Azul"); aparencia(crate::paginas::cor_de(&a), self.cfg.s("modo", "escuro") == "claro"); }
     fn comecar(&mut self) {
+        if let Some(o) = self.vis.ver(&self.cfg.s("visual", "")) { self.cfg.em = o; }
         self.vestir();
         if let Ok(e) = std::env::current_exe() { use std::os::windows::process::CommandExt; let _ = std::process::Command::new(&e).args(["--vigia", &std::process::id().to_string()]).creation_flags(0x08000000).spawn(); }
         if self.cfg.b("mostra_dock", true) { win::esconder_barra(); }
@@ -210,7 +211,9 @@ impl Casca {
         win::vidro(self.topo.f.h, self.cfg.b("vidro", true));
         self.ilha.f.mostrar(self.cfg.b("mostra_ilha", true) && !j);
         self.dock.permitido = self.cfg.b("mostra_dock", true) && !j;
+        if !self.dock.permitido { self.dock.sumir(); } // em jogo ninguem mais chama conferir: some ja
         crate::alttab::ligar(self.cfg.b("alttab", true) && !j);
+        crate::bandeja::ligar(self.cfg.b("mostra_barra", true) && self.cfg.b("ver_bandeja", true));
     }
     fn aplicar_janelas(&self) {
         let c = &self.cfg;
@@ -241,11 +244,13 @@ impl Casca {
             let ag = Instant::now();
             while let Some(i) = self.depois.iter().position(|d| d.0 <= ag) { let f = self.depois.remove(i).1; f(self); }
             if tique.elapsed().as_millis() >= 200 { tique = Instant::now(); self.tique(); }
+            if !self.jogo && !self.cheia && self.dock.f.vis && !self.dock.oculto && self.vis.quer() { let l = self.dock.para_script(); if self.vis.passo(&l) { self.dock.f.suja = true; } }
             let anda = self.quadro();
             unsafe {
                 if anda { let q = Instant::now(); let _ = DwmFlush(); if q.elapsed().as_millis() < 2 { std::thread::sleep(Duration::from_millis(6)); } }
                 else {
                     let mut t = 200u64.saturating_sub(tique.elapsed().as_millis() as u64);
+                    if self.dock.f.vis && !self.dock.oculto && self.vis.anima() { t = t.min(30); }
                     if self.painel.is_some() || self.menu.is_some() || self.progs.f.vis { t = t.min(30); }
                     if let Some(d) = self.depois.iter().map(|d| d.0).min() { t = t.min(d.saturating_duration_since(Instant::now()).as_millis() as u64 + 1); }
                     if fila().is_empty() && t > 0 { let _ = MsgWaitForMultipleObjects(None, false, t as u32, QS_ALLINPUT); }
@@ -283,9 +288,10 @@ impl Casca {
             Ev::Midia => { crate::ilha::midia(self); self.dock.f.suja = true; }
             Ev::Troca(q) => crate::alttab::tecla(self, q),
             Ev::Retrato(h, f) => crate::alttab::retrato(self, h, f),
+            Ev::Bandeja => { self.topo.f.suja = true; if let Some(p) = &mut self.painel { if p.tipo == 3 { p.f.suja = true; } } }
             Ev::Icones => crate::mesa::aplicar(self),
             Ev::Letra => { crate::ilha::letra(self); self.dock.f.suja = true; }
-            Ev::Andou => { self.clipe.oculto = self.jogo; let (on, onde) = (self.cfg.b("clipes", true), self.cfg.s("clipe_onde", "papel")); self.clipe.tempo(on, &onde); }
+            Ev::Andou => { self.clipe.oculto = self.jogo; let (on, onde, pausa) = (self.cfg.b("clipes", true), self.cfg.s("clipe_onde", "papel"), self.cfg.s("musica_pausa", "20")); self.clipe.tempo(on, &onde, pausa.parse().unwrap_or(f64::MAX)); }
             Ev::Clipe(v, s) => if let Some(c) = self.clipe.disse(v, &s) { if c != self.cheia { self.cheia = c; self.mostrar(); } },
             Ev::Clima(t) => { self.ilha.tempo = Some(*t); crate::ilha::mudar(self); }
             Ev::Aviso(a) => if !a.app.to_lowercase().contains("discord") { let ms = self.cfg.n("aviso_tempo", 5) * 1000; crate::ilha::avisar(self, crate::ilha::Tipo::App { app: a.app, titulo: a.titulo, texto: a.texto }, ms as u64); },
@@ -305,8 +311,9 @@ impl Casca {
         if self.volta % 40 == 0 { crate::instala::trocar(); }
         if self.volta == 150 || self.volta % 9000 == 0 { log(&crate::quedas::peso()); }
         if self.volta == 300 { std::thread::spawn(crate::instala::faxina); }
+        if self.volta == 100 { let l = crate::bandeja::lista(); log(&format!("bandeja: {} icones", l.len())); }
         if self.volta % 40 == 0 && self.exe.is_some() && crate::fundo::hora_exe().is_some_and(|x| Some(x) != self.exe) { return self.reiniciar(); } // chegou versao nova
-        let j = !self.cheia && win::tela_cheia();
+        let j = if win::frente().is_invalid() { self.jogo } else { !self.cheia && win::tela_cheia() }; // entre uma janela e outra nao ha frente: espera
         if j != self.jogo { // em jogo ou video em tela cheia, some e para de desenhar
             self.jogo = j;
             mon::PAUSA.store(j, Relaxed);
@@ -319,6 +326,8 @@ impl Casca {
         crate::alttab::usada(win::frente());
         self.recados();
         self.de_fora();
+        self.olhar_visual();
+        if self.volta % 5 == 0 { self.dar_dados(); let t = self.vis.texto(); self.topo.roteiro(&t); }
         let (b, i, d) = (self.topo.f.h, self.ilha.f.h, self.dock.f.h);
         for h in [d, b, i] { if win::minimizada(h) { unsafe { let _ = ShowWindow(h, SW_SHOWNOACTIVATE); } win::no_topo(h); } } // Win+D e afins minimizam: volta sozinho
         win::abaixo_de(b, i);
@@ -362,14 +371,34 @@ impl Casca {
         let n = Cfg::ler();
         if n.v.is_empty() { return; } // pego no meio da gravacao
         self.hora = hora_cfg();
-        let v = std::mem::replace(&mut self.cfg, n);
+        let mut v = std::mem::replace(&mut self.cfg, n);
+        self.cfg.em = std::mem::take(&mut v.em);
         let mudou: Vec<String> = self.cfg.v.iter().filter(|(k, x)| v.v.get(*k) != Some(x)).map(|(k, _)| k.clone()).collect();
         for k in mudou { self.mudou(&k); }
+    }
+    /// O visual em uso mudou (outro escolhido ou o arquivo foi salvo)?
+    fn olhar_visual(&mut self) {
+        let a = self.cfg.v.get("visual").and_then(|v| v.as_str()).unwrap_or("").to_string();
+        let Some(o) = self.vis.ver(&a) else { return };
+        let v = std::mem::replace(&mut self.cfg.em, o);
+        let mut k: Vec<String> = v.keys().chain(self.cfg.em.keys()).filter(|k| v.get(*k) != self.cfg.em.get(*k)).cloned().collect();
+        k.sort(); k.dedup();
+        for k in &k { self.mudou(k); }
+        self.dar_dados();
+        self.topo.roteiro("");
+        self.dock.f.suja = true; self.topo.f.suja = true;
+    }
+    /// O que os scripts podem saber: uso do PC, musica e hora.
+    fn dar_dados(&mut self) {
+        let u = self.uso;
+        let (t, a, b) = self.ilha.tocando().map_or((String::new(), String::new(), false), |(f, _, _)| (f.titulo.clone(), f.artista.clone(), f.est == midia::Est::Toca));
+        let n = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
+        self.vis.dados(&json!({"cpu": u.cpu.round(), "memoria": u.ram.round(), "baixando": (u.desce / 1024.0).round(), "enviando": (u.sobe / 1024.0).round()}), &json!({"titulo": t, "artista": a, "tocando": b}), &json!({"h": n.wHour, "m": n.wMinute, "s": n.wSecond, "dia": n.wDay, "mes": n.wMonth, "ano": n.wYear, "semana": n.wDayOfWeek}));
     }
     /// Grava uma opcao mudada aqui mesmo.
     pub fn gravar(&mut self, m: &[(&str, Value)]) { self.cfg.por(m); self.hora = hora_cfg(); }
     fn mudou(&mut self, k: &str) {
-        let v = self.cfg.v.get(k).cloned().unwrap_or(Value::Null) == true;
+        let v = self.cfg.b(k, k != "esconder_icones");
         match k {
             "mostra_barra" => if v { self.reservar(); } else { win::liberar_topo(self.topo.f.h); },
             "mostra_dock" => if v { win::esconder_barra(); } else { win::mostrar_barra(); }, // sem o dock, a barra de tarefas volta
@@ -379,7 +408,7 @@ impl Casca {
             "cidade" | "lat" | "lon" => mon::lugar(&self.cfg.s("cidade", ""), self.cfg.f("lat", 0.0), self.cfg.f("lon", 0.0)),
             _ => {}
         }
-        if k.starts_with("mostra_") || k == "vidro" || k == "alttab" { self.mostrar(); }
+        if k.starts_with("mostra_") || k == "vidro" || k == "alttab" || k == "ver_bandeja" { self.mostrar(); }
         if ["modo", "acento"].contains(&k) { self.vestir(); }
         if ["transp", "transp_forca", "explorador_limpo", "anim_janelas", "anim_estilo"].contains(&k) { self.aplicar_janelas(); }
         if ["icones", "tema_icones", "dock_programas", "dock_lixeira"].contains(&k) { self.dock.recarregar(&self.cfg); }

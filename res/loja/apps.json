@@ -1,0 +1,16 @@
+{
+  "versao": 1,
+  "apps": [
+    { "repo": "zed-industries/zed", "nome": "Zed", "cat": "Programação", "sobre": "Editor de código muito rápido, com várias pessoas no mesmo arquivo", "arq": "Zed-x86_64.exe", "tipo": "instalador" },
+    { "repo": "rustdesk/rustdesk", "nome": "RustDesk", "cat": "Acesso remoto", "sobre": "Controla outro PC à distância, como o AnyDesk, grátis e aberto", "arq": "*-x86_64.exe", "tipo": "solto" },
+    { "repo": "qarmin/czkawka", "nome": "Krokiet", "cat": "Limpeza", "sobre": "Acha arquivos repetidos, fotos parecidas e pastas vazias", "arq": "windows_krokiet_on_windows_skia_opengl.exe", "tipo": "solto" },
+    { "repo": "GyulyVGC/sniffnet", "nome": "Sniffnet", "cat": "Rede", "sobre": "Mostra em gráficos o que está usando a sua internet", "arq": "Sniffnet_Windows_x64.msi", "tipo": "instalador", "nota": "Precisa do Npcap (npcap.com)" },
+    { "repo": "alacritty/alacritty", "nome": "Alacritty", "cat": "Terminal", "sobre": "Terminal simples e veloz, desenhado pela placa de vídeo", "arq": "*-installer.msi", "tipo": "instalador" },
+    { "repo": "glzr-io/glazewm", "nome": "GlazeWM", "cat": "Janelas", "sobre": "Organiza as janelas lado a lado sozinho, com atalhos do teclado", "arq": "glazewm-v*.exe", "tipo": "instalador" },
+    { "repo": "lapce/lapce", "nome": "Lapce", "cat": "Programação", "sobre": "Editor de código leve, com terminal e suporte a plugins", "arq": "Lapce-windows.msi", "tipo": "instalador" },
+    { "repo": "squidowl/halloy", "nome": "Halloy", "cat": "Conversa", "sobre": "Programa de IRC moderno e bonito", "arq": "halloy-installer.exe", "tipo": "instalador" },
+    { "repo": "neovide/neovide", "nome": "Neovide", "cat": "Programação", "sobre": "Janela com animações suaves para o Neovim", "arq": "neovide.msi", "tipo": "instalador", "nota": "Precisa do Neovim instalado" },
+    { "repo": "helix-editor/helix", "nome": "Helix", "cat": "Programação", "sobre": "Editor de código que roda dentro do terminal", "arq": "*-x86_64-windows.zip", "tipo": "zip", "exe": "hx.exe", "terminal": true },
+    { "repo": "sxyazi/yazi", "nome": "Yazi", "cat": "Arquivos", "sobre": "Gerenciador de arquivos no terminal, com prévia de imagens", "arq": "yazi-x86_64-pc-windows-msvc.zip", "tipo": "zip", "exe": "yazi.exe", "terminal": true }
+  ]
+}

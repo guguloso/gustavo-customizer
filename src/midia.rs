@@ -93,6 +93,7 @@ pub fn ligar() {
 /// Musica, aviso e clima de mentira para ver as telas: "titulo|artista|capa".
 #[cfg(feature = "teste")]
 fn fingir(t: &str, rx: &Receiver<Cmd>) {
+    if let Some(q) = t.strip_prefix('@') { return fingir_de(q, rx); }
     let p: Vec<&str> = t.split('|').collect();
     let mut f = Faixa { est: Est::Toca, titulo: p[0].into(), artista: p[1].into(), capa: std::fs::read(p[2]).ok().map(Arc::new), dur: 187.0, base: 41.0, quando: agora(), letra: Arc::new((0..60).map(|k| (k as f64 * 3.0, format!("Verso de teste numero {k} da letra"))).collect()) };
     std::thread::sleep(Duration::from_secs(3));
@@ -104,6 +105,17 @@ fn fingir(t: &str, rx: &Receiver<Cmd>) {
         match rx.recv_timeout(Duration::from_millis(120)) { Ok(Cmd::Tocar) => { f.base = f.pos(); f.quando = agora(); f.est = if f.est == Est::Toca { Est::Pausa } else { Est::Toca }; por(f.clone()); } Ok(Cmd::Ir(t)) => { f.base = t; f.quando = agora(); por(f.clone()); *F.lock().unwrap() = Some(f.clone()); } Err(RecvTimeoutError::Disconnected) => return, _ => {} }
         if !v && std::env::var("GC_AVISO").is_ok_and(|x| agora() - t0 > x.parse().unwrap_or(9.0)) { v = true; avisar(Ev::Aviso(crate::monitores::Aviso { app: "WhatsApp".into(), titulo: "Maria".into(), texto: "Bora jogar hoje de noite? Chama todo mundo".into() })); }
         let k = f.linha(); if k != linha { linha = k; avisar(Ev::Letra); }
+        avisar(Ev::Andou);
+    }
+}
+/// Prova: um arquivo diz o que toca, `t|titulo|artista` (t toca, p pausa, vazio nada).
+#[cfg(feature = "teste")]
+fn fingir_de(q: &str, rx: &Receiver<Cmd>) {
+    let mut ant = String::from("?");
+    loop {
+        if let Err(RecvTimeoutError::Disconnected) = rx.recv_timeout(Duration::from_millis(120)) { return; }
+        let t = std::fs::read_to_string(q).unwrap_or_default().trim().to_string();
+        if t != ant { let p: Vec<&str> = t.split('|').collect(); let f = if p.len() < 3 { Faixa::default() } else { Faixa { est: if p[0] == "p" { Est::Pausa } else { Est::Toca }, titulo: p[1].into(), artista: p[2].into(), dur: 187.0, base: 20.0, quando: agora(), capa: p.get(3).and_then(|c| std::fs::read(c).ok()).map(Arc::new), ..Default::default() } }; ant = t; por(f.clone()); }
         avisar(Ev::Andou);
     }
 }
@@ -181,7 +193,7 @@ fn rodar(rx: &Receiver<Cmd>) -> windows::core::Result<()> {
 // videoclipe -------------------------------------------------------------------
 const OUTRA: [&str; 9] = ["sped", "slowed", "speed up", "speedup", "nightcore", "remix", "acelerad", "instrumental", "karaok"]; // outro andamento: o video nao casaria
 fn outra(t: &str) -> bool { let t = t.to_lowercase(); OUTRA.iter().any(|o| t.contains(o)) }
-fn solto(t: &str) -> String { let c = chave(&limpar(t)); c.strip_suffix('s').unwrap_or(&c).to_string() } // 13 Bala e 13 Balas sao a mesma musica
+pub fn solto(t: &str) -> String { let c = chave(&limpar(t)); c.strip_suffix('s').unwrap_or(&c).to_string() } // 13 Bala e 13 Balas sao a mesma musica
 fn anuncio(t: &str, a: &str, dur: f64) -> bool { let c = chave(t); ["advertisement", "anuncio", "publicidade", "spotify", "spotifyfree", "propaganda"].contains(&c.as_str()) || ["spotify", "advertisement"].contains(&chave(a).as_str()) || !c.is_empty() && a.is_empty() && dur > 0.0 && dur <= 61.0 }
 pub fn pasta_clipes() -> Option<PathBuf> { std::env::current_exe().ok()?.parent().map(|p| p.join("clipes")) }
 fn achar(t: &str, a: &str) -> Option<PathBuf> {
@@ -194,6 +206,7 @@ fn achar(t: &str, a: &str) -> Option<PathBuf> {
         ["mp4", "mkv", "webm", "mov", "m4v"].contains(&e.as_str()) && !solto(mus).is_empty() && k.contains(&solto(mus)) && q.contains(&chave(quem))
     })
 }
+pub fn tem_clipe(t: &str, a: &str) -> bool { achar(t, a).is_some() }
 /// Se o video original esta em Downloads, Videos ou Area de trabalho, usa ele no lugar da copia menor.
 pub fn original() {
     let (Some(p), Some(c)) = (pasta_clipes(), std::env::var_os("USERPROFILE").map(PathBuf::from)) else { return };
@@ -210,21 +223,39 @@ pub fn original() {
     }
 }
 #[derive(Default)]
-pub struct Clipe { p: Option<(Child, ChildStdin)>, nome: String, fechado: String, pub oculto: bool, quieto: u32, falhas: u32, ult: (String, String), v: Option<PathBuf>, vez: u32 }
+pub struct Clipe { p: Option<(Child, ChildStdin)>, nome: String, fechado: String, pub oculto: bool, quieto: u32, falhas: u32, ult: (String, String), v: Option<Alvo>, vez: u32, lista: Vec<Value>, lido: Option<std::time::SystemTime>, olhou: f64, parou: f64, nasceu: f64, anotada: (String, String, bool) }
+/// O que entra no lugar do papel de parede: um papel escolhido ou o videoclipe da pasta.
+#[derive(Clone, PartialEq)]
+struct Alvo { nome: String, tipo: String }
 impl Clipe {
     /// Chamado varias vezes por segundo com o que o player diz.
-    pub fn tempo(&mut self, on: bool, onde: &str) {
-        if !on { return self.fim(); }
+    /// `pausa`: segundos com a musica parada ate o papel de antes voltar.
+    pub fn tempo(&mut self, on: bool, onde: &str, pausa: f64) {
         let f = faixa();
-        if (&f.titulo, &f.artista) != (&self.ult.0, &self.ult.1) { self.ult = (f.titulo.clone(), f.artista.clone()); self.v = achar(&f.titulo, &f.artista); }
-        let oc = self.oculto;
-        let d = move |toca: bool, an: bool, pos: f64, dur: f64| json!({"pos": pos, "dur": dur, "tocando": toca, "anuncio": an, "oculto": oc});
+        self.anotar(&f);
+        if !on { return self.fim(); }
+        let mut releu = false;
+        if agora() - self.olhou > 1.0 { self.olhou = agora(); let h = crate::musicas::hora(); if h != self.lido { self.lido = h; self.lista = crate::musicas::lista(); releu = true; } }
+        let nova = (&f.titulo, &f.artista) != (&self.ult.0, &self.ult.1);
+        if nova || releu {
+            self.ult = (f.titulo.clone(), f.artista.clone());
+            if nova && self.falhas > 2 { self.falhas = 0; }
+            let v = crate::musicas::papel(&self.lista, &f.titulo, &f.artista).map(|(tipo, nome)| Alvo { nome, tipo: if tipo == "clipe" { String::new() } else { tipo } }).or_else(|| achar(&f.titulo, &f.artista).map(|p| Alvo { nome: p.to_string_lossy().into(), tipo: String::new() }));
+            if releu && v != self.v { self.falhas = 0; self.fechado.clear(); } // a pessoa acabou de escolher outro: vale de novo
+            self.v = v;
+        }
+        let (oc, mu) = (self.oculto, format!("{} {}", chave(&f.artista), solto(&f.titulo)));
+        let d = move |toca: bool, an: bool, pos: f64, dur: f64| json!({"pos": pos, "dur": dur, "tocando": toca, "anuncio": an, "oculto": oc, "musica": mu});
         let toca = f.est == Est::Toca;
         if let Some(v) = self.v.clone() {
             self.quieto = 0;
-            let n = v.to_string_lossy().to_string();
+            let n = v.nome.clone();
             if self.fechado == n || self.falhas > 2 { return; }
-            if self.p.is_none() { if toca { self.abrir(&n, onde); } } else if self.nome != n { return self.fim(); }
+            if toca || agora() < self.parou { self.parou = agora(); }
+            let fica = toca || onde != "papel" && v.tipo.is_empty() || agora() - self.parou < pausa;
+            if self.p.is_some() && !fica { return self.fim(); }
+            if self.p.is_some() && self.nome != n { self.trocar(); }
+            if self.p.is_none() && toca { self.abrir(&v, onde); }
             let m = d(toca, false, f.pos(), f.dur);
             self.manda(m);
         } else if self.p.is_some() {
@@ -233,16 +264,26 @@ impl Clipe {
             else { self.fim(); }
         } else if !f.titulo.is_empty() && !anuncio(&f.titulo, &f.artista, f.dur) { self.fechado.clear(); }
     }
-    fn abrir(&mut self, v: &str, onde: &str) {
+    /// Lembra o que tocou, para a pessoa escolher o papel depois.
+    fn anotar(&mut self, f: &Faixa) {
+        let tem = !f.titulo.is_empty() && f.est != Est::Nada && !anuncio(&f.titulo, &f.artista, f.dur);
+        let k = if tem { (f.titulo.clone(), f.artista.clone(), f.capa.is_some()) } else { Default::default() };
+        if k == self.anotada { return; }
+        self.anotada = k;
+        let f = tem.then(|| f.clone());
+        std::thread::spawn(move || { static UM: Mutex<()> = Mutex::new(()); let _u = UM.lock(); crate::musicas::tocou(f.as_ref()); });
+    }
+    fn abrir(&mut self, v: &Alvo, onde: &str) {
         use std::os::windows::process::CommandExt;
         let Ok(e) = std::env::current_exe() else { return };
-        let Ok(mut p) = Command::new(e).args(["--clipe", v, onde]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).creation_flags(0x08000000).spawn() else { return };
+        let Ok(mut p) = Command::new(e).args(if v.tipo.is_empty() { ["--clipe", &v.nome, onde, ""] } else { ["--motor", "musica", &v.tipo, &v.nome] }).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).creation_flags(0x08000000).spawn() else { return };
         self.vez += 1;
         let (vez, o, i) = (self.vez, p.stdout.take(), p.stdin.take());
         if let (Some(o), Some(i)) = (o, i) {
             std::thread::spawn(move || { for l in std::io::BufReader::new(o).lines().map_while(Result::ok) { avisar(Ev::Clipe(vez, l.trim().into())); } avisar(Ev::Clipe(vez, "saiu".into())); });
             self.p = Some((p, i));
-            self.nome = v.into();
+            self.nasceu = agora();
+            self.nome = v.nome.clone();
         }
     }
     /// Devolve `Some(cheia?)` quando muda a tela cheia.
@@ -250,9 +291,11 @@ impl Clipe {
         let meu = vez == self.vez;
         if t == "alternar" && meu { manda(Cmd::Tocar); } else if t.starts_with("cheia") { return Some(t.ends_with('1')); } else if t == "fechou" { self.fechado = self.nome.clone(); }
         else if t.starts_with("erro") { self.falhas = 9; } else if t.starts_with("pronto") { self.falhas = 0; }
-        else if t == "saiu" { if meu && self.p.is_some() { if let Some((mut p, _)) = self.p.take() { let _ = p.wait(); } if self.fechado.is_empty() && self.falhas < 9 { self.falhas += 1; } } return Some(false); }
+        else if t == "saiu" { if meu && self.p.is_some() { if let Some((mut p, _)) = self.p.take() { let _ = p.wait(); } if self.fechado.is_empty() && self.falhas < 9 { self.falhas = if agora() - self.nasceu > 8.0 { 0 } else { self.falhas + 1 }; } } return Some(false); }
         None
     }
     fn manda(&mut self, v: Value) { if let Some((_, i)) = &mut self.p { let _ = writeln!(i, "{v}").and_then(|_| i.flush()); } }
+    /// Outra musica entra por cima; esta so sai depois de coberta.
+    fn trocar(&mut self) { self.manda(json!({"troca": 1})); self.fim(); }
     pub fn fim(&mut self) { if let Some((mut p, i)) = self.p.take() { drop(i); std::thread::spawn(move || { let _ = p.wait(); }); } }
 }

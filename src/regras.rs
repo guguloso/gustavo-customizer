@@ -3,7 +3,7 @@ use crate::ajustes::dados;
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::time::Instant;
-use windows::core::{w, Interface, BOOL, PWSTR};
+use windows::core::{Interface, BOOL, PWSTR};
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::{Dwm::*, Gdi::*};
 use windows::Win32::Media::Audio::{Endpoints::IAudioMeterInformation, *};
@@ -19,7 +19,7 @@ fn ac(s: &str) -> Ac { match s { "mudo" => Ac::Mudo, "pausar" => Ac::Pausar, "pa
 
 fn arq() -> std::path::PathBuf { dados().join("papel_ajustes.json") }
 pub fn hora() -> Option<std::time::SystemTime> { std::fs::metadata(arq()).and_then(|m| m.modified()).ok() }
-pub fn ler() -> Value { std::fs::read_to_string(arq()).ok().and_then(|s| serde_json::from_str::<Value>(&s).ok()).filter(|v| v.is_object()).unwrap_or(json!({})) }
+pub fn ler() -> Value { let mut v = std::fs::read_to_string(arq()).ok().and_then(|s| serde_json::from_str::<Value>(&s).ok()).filter(|v| v.is_object()).unwrap_or(json!({})); if crate::camada::modo() { v["mudo"] = json!(true); } v } // o som do papel brigaria com a musica
 pub fn por(k: &str, v: Value) { let mut c = ler(); c[k] = v; let t = dados().join("papel_ajustes.novo"); if std::fs::write(&t, serde_json::to_string_pretty(&c).unwrap()).is_ok() { let _ = std::fs::rename(t, arq()); } }
 pub fn s(c: &Value, k: &str) -> String { c[k].as_str().map(|x| x.to_string()).unwrap_or_else(|| PADRAO.iter().find(|p| p.0 == k).map_or("", |p| p.1).to_string()) }
 pub fn n(c: &Value, k: &str, d: i64) -> i64 { c[k].as_i64().unwrap_or(d) }
@@ -138,5 +138,5 @@ impl Vigia {
         out
     }
 }
-/// O videoclipe da musica esta no lugar do papel de parede?
-pub fn clipe_na_mesa(pai: HWND) -> bool { unsafe { FindWindowExW(Some(pai), None, w!("VisualCleanClipe"), None).is_ok_and(|h| !h.is_invalid() && GetWindowLongPtrW(h, GWL_STYLE) as u32 & WS_VISIBLE.0 != 0) } }
+/// A camada da musica (papel proprio ou videoclipe) cobre o papel de parede?
+pub fn clipe_na_mesa(pai: HWND) -> bool { crate::camada::cobre(pai) }

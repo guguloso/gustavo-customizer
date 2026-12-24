@@ -107,11 +107,13 @@ unsafe fn janela(g: &cena::Gpu, pai: HWND, q: RECT) -> Result<Tela, String> {
     let mut c = [POINT { x: q.left, y: q.top }];
     MapWindowPoints(None, Some(pai), &mut c);
     let (lw, lh) = (q.right - q.left, q.bottom - q.top);
-    let h = CreateWindowExW(WS_EX_NOACTIVATE, w!("VisualCleanCena"), w!(""), WS_CHILD, c[0].x, c[0].y, lw, lh, Some(pai), None, Some(inst.into()), None).map_err(er)?;
+    let h = CreateWindowExW(WS_EX_NOACTIVATE | crate::camada::estilo(), w!("VisualCleanCena"), w!(""), WS_CHILD, c[0].x, c[0].y, lw, lh, Some(pai), None, Some(inst.into()), None).map_err(er)?;
+    crate::camada::preparar(h);
     let _ = g.d.cast::<IDXGIDevice1>().and_then(|d| d.SetMaximumFrameLatency(1)); // um quadro na fila: menos atraso e ritmo certo
     let f: IDXGIFactory2 = g.d.cast::<IDXGIDevice>().and_then(|d| d.GetAdapter()).and_then(|a| a.GetParent()).map_err(er)?;
     let mut d = DXGI_SWAP_CHAIN_DESC1 { Width: lw as u32, Height: lh as u32, Format: DXGI_FORMAT_B8G8R8A8_UNORM, SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 }, BufferUsage: DXGI_USAGE_RENDER_TARGET_OUTPUT, BufferCount: 2, Scaling: DXGI_SCALING_STRETCH, SwapEffect: DXGI_SWAP_EFFECT_FLIP_DISCARD, AlphaMode: DXGI_ALPHA_MODE_IGNORE, ..Default::default() };
-    let s = f.CreateSwapChainForHwnd(&g.d, h, &d, None, None).or_else(|_| { d.SwapEffect = DXGI_SWAP_EFFECT_DISCARD; d.BufferCount = 1; d.AlphaMode = DXGI_ALPHA_MODE_UNSPECIFIED; f.CreateSwapChainForHwnd(&g.d, h, &d, None, None) }).map_err(er)?;
+    // na janela transparente so vale o jeito antigo de entregar o quadro
+    let s = if crate::camada::modo() { Err(windows::core::Error::from(E_FAIL)) } else { f.CreateSwapChainForHwnd(&g.d, h, &d, None, None) }.or_else(|_| { d.SwapEffect = DXGI_SWAP_EFFECT_DISCARD; d.BufferCount = 1; d.AlphaMode = DXGI_ALPHA_MODE_UNSPECIFIED; f.CreateSwapChainForHwnd(&g.d, h, &d, None, None) }).map_err(er)?;
     let _ = f.MakeWindowAssociation(h, DXGI_MWA_NO_ALT_ENTER);
     let t: ID3D11Texture2D = s.GetBuffer(0).map_err(er)?;
     let r = g.vista(&t).map_err(er)?;
@@ -158,7 +160,7 @@ pub fn rodar() -> bool {
                 if q != lido || mudou || (cn.is_none() && !solta) {
                     lido = q;
                     let e = estado();
-                    if e["tipo"] != "cena" { break; }
+                    if e["tipo"] != "cena" { if e["tipo"] == "video" { for s in sons.drain(..) { if let Some(p) = s.p { let _ = p.Shutdown(); } } for t in ts.drain(..) { papel::guardar_para_depois(move || { let h = t.h; drop(t); let _ = DestroyWindow(h); }); } } break; }
                     pausado = e["pausado"] == true;
                     let novo = e["arq"].as_str().unwrap_or("").to_string();
                     if (novo != arq || mudou || cn.is_none()) && !solta {
@@ -174,7 +176,7 @@ pub fn rodar() -> bool {
                             let t0 = agora();
                             match cena::placa().and_then(|g| Cena::abrir(g, &dir, comuns().as_deref(), &props(&id))) {
                                 Ok(c) => { anotar(&format!("cena {id} pronta em {:.1}s", agora() - t0)); for e in c.erros.iter().take(8) { anotar(&format!("  sem: {e}")); } if c.quer_som() { ouvir(); } else { OUVINDO.store(false, Relaxed); } cn = Some(c); auto = 1.0; lento = 0.0; tocando = Value::Null; t = 0.0; foto = 2.0; ph = hora(props_arq()); }
-                                Err(e) => { anotar(&format!("cena {id}: {e}")); fechar(&mut velhas, &mut antes); papel::reserva(&arq); break; }
+                                Err(e) => { anotar(&format!("cena {id}: {e}")); fechar(&mut velhas, &mut antes); papel::limpar_velhas(); papel::reserva(&arq); break; }
                             }
                         }
                         let Some(p) = atras_dos_icones() else { anotar("nao achei a camada dos icones"); fechar(&mut velhas, &mut antes); std::thread::sleep(std::time::Duration::from_secs(3)); lido = None; cn = None; continue };
@@ -185,8 +187,9 @@ pub fn rodar() -> bool {
                         let (c, md) = (cn.as_mut().unwrap(), regras::s(&cfg, "encaixe"));
                         let (w, h) = tamanho(&telas(), &cfg);
                         let _ = c.quadro(w, h, 0.0, &md);
-                        for x in &mut ts { c.mostrar(&x.r, (x.q.right - x.q.left) as u32, (x.q.bottom - x.q.top) as u32); if x.s.Present(0, DXGI_PRESENT(0)).is_ok() { let _ = ShowWindow(x.h, SW_SHOWNOACTIVATE); x.vista = true; } }
+                        for x in &mut ts { c.mostrar(&x.r, (x.q.right - x.q.left) as u32, (x.q.bottom - x.q.top) as u32); if x.s.Present(0, DXGI_PRESENT(0)).is_ok() { crate::camada::mostrar(x.h, pai); x.vista = true; } }
                         fechar(&mut velhas, &mut antes);
+                        papel::limpar_velhas();
                         for (p, v, id) in &cn.as_ref().unwrap().som { let mut o = None; if cfg["mudo"] == false && MFPCreateMediaPlayer(&HSTRING::from(p.as_os_str()), false, MFP_OPTION_NONE, None, None, Some(&mut o)).is_ok() { let s = Som { p: o, v: *v, id: *id }; if let Some(p) = &s.p { let _ = p.Play(); } afinar(&s, &cfg, ac); sons.push(s); } }
                     }
                 }
@@ -238,7 +241,7 @@ pub fn rodar() -> bool {
                 c.mostrar(&x.r, (x.q.right - x.q.left) as u32, (x.q.bottom - x.q.top) as u32);
                 let r = x.s.Present(if i == 0 { cada as u32 } else { 0 }, DXGI_PRESENT(0));
                 ruim |= r.is_err();
-                if !x.vista && r.is_ok() { x.vista = true; let _ = ShowWindow(x.h, SW_SHOWNOACTIVATE); }
+                if !x.vista && r.is_ok() { x.vista = true; crate::camada::mostrar(x.h, pai); }
             }
             folga += agora() - fim;
             if ruim { // a placa de video reiniciou: monta tudo de novo

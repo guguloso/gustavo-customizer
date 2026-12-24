@@ -293,6 +293,8 @@ impl Ui {
     }
     /// Aumenta ou diminui o que vier depois, em volta de um ponto. `1.0` volta ao normal.
     pub fn escala(&self, x: f32, y: f32, k: f32) { unsafe { self.t().SetTransform(&windows_numerics::Matrix3x2 { M11: k, M12: 0.0, M21: 0.0, M22: k, M31: x - x * k, M32: y - y * k }) } }
+    /// Gira o que vier depois, em graus, em volta de um ponto. `escala(0, 0, 1)` volta ao normal.
+    pub fn girar(&self, x: f32, y: f32, g: f32) { let (s, c) = g.to_radians().sin_cos(); unsafe { self.t().SetTransform(&windows_numerics::Matrix3x2 { M11: c, M12: s, M21: -s, M22: c, M31: x - x * c + y * s, M32: y - x * s - y * c }) } }
     /// Imagem comum (BGRA com transparencia separada) para desenhar.
     pub fn de_pontos(&self, px: &[u8], w: i32, h: i32) -> Option<ID2D1Bitmap> {
         let p: Vec<u8> = px.chunks_exact(4).flat_map(|c| { let a = c[3] as u32; [(c[0] as u32 * a / 255) as u8, (c[1] as u32 * a / 255) as u8, (c[2] as u32 * a / 255) as u8, c[3]] }).collect();
@@ -338,6 +340,8 @@ impl Ui {
             Some(o)
         }
     }
+    /// Tenta de novo uma foto que ainda nao existia.
+    pub fn esquecer_vazia(&mut self, arq: &str) { if matches!(self.imagens.get(arq), Some(None)) { self.imagens.remove(arq); } }
     pub fn esquecer(&mut self, arq: &str) { self.imagens.remove(arq); }
     pub fn recortar(&mut self, q: R) { unsafe { self.t().PushAxisAlignedClip(&q.d(), D2D1_ANTIALIAS_MODE_ALIASED) }; self.recorte.push(q); }
     pub fn soltar(&mut self) { unsafe { self.t().PopAxisAlignedClip() }; self.recorte.pop(); }

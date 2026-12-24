@@ -39,7 +39,7 @@ pub fn nome_novo(d: &Path, pre: &str, ext: &str) -> PathBuf {
     let b = format!("{pre} {:04}-{:02}-{:02} {:02}h{:02}m{:02}", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
     (1..).map(|k| d.join(if k == 1 { format!("{b}.{ext}") } else { format!("{b} {k}.{ext}") })).find(|p| !p.exists()).unwrap()
 }
-fn codificar(px: &[u8], w: u32, h: u32, jpg: bool) -> windows::core::Result<Vec<u8>> {
+pub fn codificar(px: &[u8], w: u32, h: u32, jpg: bool) -> windows::core::Result<Vec<u8>> {
     unsafe {
         let f: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?;
         let s = CreateStreamOnHGlobal(HGLOBAL::default(), true)?;
@@ -76,6 +76,8 @@ fn copiar_foto(h: HWND, px: &[u8], w: u32, a: u32, png: &[u8]) -> bool {
     unsafe { por_area(8, &d); por_area(RegisterClipboardFormatW(w!("PNG")), png); let _ = CloseClipboard(); }
     true
 }
+/// O proprio arquivo, como o Ctrl+C do Explorador: cola no Discord, numa pasta, num e-mail.
+pub fn copiar_arquivo(h: HWND, p: &Path) -> bool { if !abrir_area(h) { return false; } let mut b = vec![]; for v in [20u32, 0, 0, 0, 1] { b.extend(v.to_le_bytes()); } b.extend(p.to_string_lossy().encode_utf16().chain([0, 0]).flat_map(|c| c.to_le_bytes())); unsafe { por_area(15, &b); let _ = CloseClipboard(); } true }
 pub fn copiar_texto(h: HWND, s: &str) -> bool { if !abrir_area(h) { return false; } let b: Vec<u8> = s.encode_utf16().chain([0]).flat_map(|c| c.to_le_bytes()).collect(); unsafe { por_area(13, &b); let _ = CloseClipboard(); } true }
 
 // janelas da tela, de cima para baixo -------------------------------

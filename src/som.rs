@@ -58,10 +58,13 @@ pub fn casar(clipe: &[[f32; FAIXAS]], trecho: &[[f32; FAIXAS]], de: f32, ate: f3
 }
 
 /// Grava o que o PC esta tocando por `seg`. Devolve (som a 8 kHz, instante do primeiro som em segundos do relogio).
-pub fn escutar(seg: f32, vivo: &dyn Fn() -> bool) -> Result<(Vec<f32>, f64), String> {
+/// `olha` recebe o que ja foi ouvido cada vez que passa de uma das `marcas` (segundos); devolver `true` encerra.
+pub fn escutar(marcas: &[f32], vivo: &dyn Fn() -> bool, olha: &mut dyn FnMut(&[f32], f64) -> bool) -> Result<(), String> {
+    let seg = marcas.last().copied().unwrap_or(5.0);
+    let mut k = 0;
     use windows::Win32::Media::Audio::*;
     use windows::Win32::System::Com::*;
-    let f = || -> windows::core::Result<(Vec<f32>, f64)> { unsafe {
+    let mut f = || -> windows::core::Result<()> { unsafe {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
         let en: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
         let c: IAudioClient = en.GetDefaultAudioEndpoint(eRender, eConsole)?.Activate(CLSCTX_ALL, None)?;
@@ -90,9 +93,10 @@ pub fn escutar(seg: f32, vivo: &dyn Fn() -> bool) -> Result<(Vec<f32>, f64), Str
                 }
                 g.ReleaseBuffer(n)?;
             }
+            if k < marcas.len() && out.len() as f32 >= marcas[k] * 8000.0 { k += 1; if olha(&out, ini.unwrap_or(0.0)) { break; } }
         }
         let _ = c.Stop();
-        Ok((out, ini.unwrap_or(0.0)))
+        Ok(())
     } };
     f().map_err(|e| e.message())
 }
@@ -105,4 +109,28 @@ pub fn agora() -> f64 {
     c as f64 / f.max(1) as f64
 }
 
+pub fn guardar(v: &[[f32; FAIXAS]]) -> Vec<u8> { v.iter().flatten().map(|x| (x * 12.0).round().clamp(-127.0, 127.0) as i8 as u8).collect() }
+/// Impressao do som de um video, feita uma vez e guardada. `None`: o video nao tem som.
+pub fn do_video(p: &std::path::Path) -> Option<Vec<[f32; FAIXAS]>> {
+    if let Ok(b) = std::fs::read(p.with_extension("som")) { if b.len() > FAIXAS * 200 { return Some(abrir(&b)); } }
+    let m = std::fs::metadata(p).ok()?;
+    let d = crate::ajustes::dados().join("clipes_som");
+    let _ = std::fs::create_dir_all(&d);
+    let g = d.join(format!("{:016x}", crate::ui::id(&format!("{}{}", p.display(), m.len()))));
+    if let Ok(b) = std::fs::read(&g) { return (b.len() > FAIXAS * 200).then(|| abrir(&b)); }
+    let l = crate::tocador::Som::novo(p).ok();
+    let mut out: Vec<f32> = vec![];
+    if let Some(l) = &l {
+        let (mut soma, mut q, mut fase, passo) = (0f32, 0f32, 0f64, 8000.0 / l.taxa as f64);
+        let mut pri = true;
+        while let Some((t, v)) = l.proximo() {
+            if pri { pri = false; if t > 0.0 && t < 30.0 { out.resize((t * 8000.0) as usize, 0.0); } } // o som pode comecar depois da imagem
+            for c in v.chunks_exact(l.can) { soma += c[0] + c[1.min(l.can - 1)]; q += 1.0; fase += passo; if fase >= 1.0 { out.push(soma / q); soma = 0.0; q = 0.0; fase -= 1.0; } }
+            if out.len() > 8000 * 1500 { break; }
+        }
+    }
+    let i = impressao(&out);
+    let _ = std::fs::write(&g, guardar(&i)); // vazio tambem fica anotado, para nao tentar toda vez
+    (i.len() > 200).then_some(i)
+}
 pub fn abrir(b: &[u8]) -> Vec<[f32; FAIXAS]> { b.chunks_exact(FAIXAS).map(|c| { let mut o = [0f32; FAIXAS]; for (o, c) in o.iter_mut().zip(c) { *o = *c as i8 as f32 / 12.0; } o }).collect() }

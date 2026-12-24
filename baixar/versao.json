@@ -1,9 +1,13 @@
 {
- "versao": "4.7.1",
- "sha256": "bc646c7282a1e905b1c4d7ef454d0113a7b0159f806607fec14df895de4bc93c",
- "tamanho": 5191680,
+ "versao": "5.0.1",
+ "sha256": "3fe127058aa854a2cf5da90518ff07d06306c62a1c1323dcb262684d9721dfb1",
+ "tamanho": 5873664,
  "novidades": [
-  "Remoção mais limpa",
-  "Identificação completa no arquivo, para o antivírus reconhecer o programa"
+  "Clipes: guarda os últimos segundos do jogo, com corte e galeria",
+  "Videoclipe por música: arquivo, lista ou link do YouTube",
+  "Visuais: mude dock, barra e ilha por script e compartilhe",
+  "Loja só com apps feitos em Rust",
+  "X para fechar no Alt+Tab e setinha dos apps abertos",
+  "Troca de papel mais rápida e sem piscar"
  ]
 }

@@ -38,6 +38,9 @@ impl Item {
 impl Dock {
     /// Nome e desenho do programa dono desta janela, se ele esta no dock.
     pub fn dono(&self, h: isize) -> Option<(String, std::path::PathBuf)> { self.l.iter().find(|i| i.hs.contains(&h)).map(|i| (i.nome.clone(), i.png.clone())) }
+    pub fn para_script(&self) -> Vec<(String, bool, bool, f32)> { self.l.iter().filter(|i| !matches!(i.t, T::Sep | T::Mus)).map(|i| (i.nome.clone(), !i.hs.is_empty(), i.hs.contains(&self.frente), i.z.v.clamp(0.0, 1.0))).collect() }
+    /// Some na hora, sem animacao; volta sozinho quando for permitido de novo.
+    pub fn sumir(&mut self) { self.oculto = true; self.desl.alvo = 90.0; self.desl.v = 90.0; self.f.mostrar(false); }
     pub fn novo() -> Dock { Dock { f: Folha::nova("Dock", false), l: vec![], mx: None, oculto: true, desde: Instant::now(), permitido: true, desl: Fis::nova(200.0, 420.0, 38.0), mesa: None, fundo: None, coberto: false, bf: None, ap: None, arr: None, px: 0.0, contei: String::new(), frente: 0, refazer: false, fy: 0 } }
     pub fn recarregar(&mut self, c: &Cfg) {
         let velhos = std::mem::take(&mut self.l);
@@ -172,6 +175,11 @@ pub fn quadro(c: &mut Casca) -> bool {
     let _ = est;
     let fa = (20.0 + c.cfg.n("forca", 45) as f32 * 2.1).min(235.0) / 255.0;
     let vidro = match nt { "branca" => Cor(0xebebf0, fa * 0.66), "preta" => Cor(0x121214, (fa * 1.1).min(1.0)), "icone" => Cor(mistura(tin, 0xffffff, 0.1), fa * 0.92), _ => Cor(if claro() { 0xf6f6f8 } else { 0x1c1c1f }, fa) };
+    let cc = |k: &str| crate::visual::hex(&c.cfg.s(k, ""));
+    let opa = c.cfg.f("dock_opac", 0.9) as f32;
+    let (c1, c2, cb, ponto) = (c.vis.fundo[0].or_else(|| cc("dock_cor")), c.vis.fundo[1].or_else(|| cc("dock_cor2")), c.vis.fundo[2].or_else(|| cc("dock_borda")), cc("dock_ponto"));
+    let vidro = match c1 { Some(x) => Cor(x, opa), None => if c.cfg.g("dock_opac").is_some() { Cor(vidro.0, opa) } else { vidro } };
+    let poses = &c.vis.poses;
     let z = (m.pil * c.cfg.n("dock_canto", 68) as f32 / 200.0).round();
     let (fosco, nomes, letra) = (c.cfg.b("vidro", true), c.cfg.b("dock_nomes", true) && c.menu.is_none(), c.cfg.b("letra", true));
     let toca = c.ilha.tocando().map(|(f, v, b)| (f.titulo.clone(), if letra && !v.is_empty() { v.to_string() } else { f.artista.clone() }, f.est == midia::Est::Toca, b.cloned()));
@@ -185,12 +193,14 @@ pub fn quadro(c: &mut Casca) -> bool {
         if bf.is_none() { bf = d2.fundo.as_ref().and_then(|f| u.de_pontos(&f.px, f.w, f.h)); }
         u.fixo = true;
         for k in 0..6 { let k = k as f32; u.ret(r(pil.x - k, pil.y - k + 2.0, pil.w + 2.0 * k, pil.h + 2.0 * k - 2.0), z + k, Cor(0, 0.031)); } // sombra leve, no mesmo contorno
-        if let (true, Some(b)) = (fosco, &bf) { let (lw, lh) = ((tela.right - tela.left) as f32 / e, (tela.bottom - d2.fy) as f32 / e); let t = u.tinta_foto(b, r(-dx, -dy, lw, lh), 1.0); u.ret_com(pil, z, t.as_ref()); u.ret(pil, z, vidro); } else { u.ret(pil, z, Cor(vidro.0, 0.88)); }
+        if let (true, Some(b)) = (fosco, &bf) { let (lw, lh) = ((tela.right - tela.left) as f32 / e, (tela.bottom - d2.fy) as f32 / e); let t = u.tinta_foto(b, r(-dx, -dy, lw, lh), 1.0); u.ret_com(pil, z, t.as_ref()); u.ret(pil, z, vidro); } else { u.ret(pil, z, Cor(vidro.0, if c1.is_some() { opa } else { 0.88 })); }
+        if let Some(c2) = c2 { let g = u.tinta((pil.x, 0.0), (pil.x + pil.w, 0.0), &[(0.0, Cor(c2, 0.0)), (1.0, Cor(c2, opa))], 1.0); u.ret_com(pil, z, g.as_ref()); }
         let l = u.tinta((0.0, pil.y), (0.0, pil.y + pil.h), &[(0.0, Cor(0xffffff, if claro() { 0.43 } else { 0.27 })), (1.0, Cor(0xffffff, if claro() { 0.2 } else { 0.086 }))], 1.0);
-        u.borda_com(pil, z, l.as_ref(), 1.0);
+        if let Some(cb) = cb { for k in 1..5 { u.borda(pil.dentro(-(k as f32)), z + k as f32, Cor(cb, 0.16 / k as f32), 1.0); } u.borda(pil, z, Cor(cb, 0.95), 1.4); } else { u.borda_com(pil, z, l.as_ref(), 1.0); }
         u.fixo = false;
         let mut x = pil.x + 7.0;
         let mut dica = None;
+        let mut n = 0;
         for i in &d2.l {
             let l = i.cel(&m);
             match i.t {
@@ -204,9 +214,16 @@ pub fn quadro(c: &mut Casca) -> bool {
                     let sq = if i.pulo > 0.0 { 1.0 + 0.10 * (i.pulo * std::f32::consts::PI * 4.0).sin() * i.pulo } else { 1.0 }; // no pulo o icone estica subindo e achata ao tocar o chao
                     let (tx, ty) = (t * k / sq, t * k * sq);
                     let q = r(x + (l - tx) / 2.0 + i.dx.v, y + (t - ty) * if i.pulo > 0.0 { 1.0 } else { 0.5 }, tx, ty);
+                    let po = poses.get(n).cloned().unwrap_or(crate::visual::Pose { k: 1.0, op: 1.0, ..Default::default() });
+                    n += 1;
+                    let (qk, op) = (r(q.x + q.w * (1.0 - po.k) / 2.0 + po.x, q.y + q.h * (1.0 - po.k) + po.y, q.w * po.k, q.h * po.k), op * po.op);
+                    let q = qk;
+                    if let Some(b) = po.brilho { for k in 1..7 { let k = k as f32; u.ret(q.dentro(q.w * 0.08 - k * 1.3), q.w * 0.22 + k, Cor(b, 0.085 * op)); } }
+                    if po.giro != 0.0 { u.girar(q.x + q.w / 2.0, q.y + q.h / 2.0, po.giro); }
                     if q.w > 1.0 { u.foto2(&i.png.to_string_lossy(), q, 0.0, op); }
+                    if po.giro != 0.0 { u.escala(0.0, 0.0, 1.0); }
                     if i.tq.f.v < 0.995 { if let Some(g) = u.esquilo(r(q.x + tx * 0.06, q.y + ty * 0.05, tx * 0.88, ty * 0.88)) { u.encher(&g, Cor(1, (1.18 * (1.0 - i.tq.f.v)).min(1.0))); } } // escurece de leve enquanto esta apertado
-                    if !i.hs.is_empty() { let fr = i.hs.contains(&d2.frente); let w = if fr { 7.0 } else { 2.0 }; u.ret(r(x + l / 2.0 - w + i.dx.v, pil.y + pil.h - 6.5, w * 2.0, 3.4), 1.7, Cor(BR, if fr { 0.94 } else { 0.51 } * op)); }
+                    if !i.hs.is_empty() { let fr = i.hs.contains(&d2.frente); let w = if fr { 7.0 } else { 2.0 }; u.ret(r(x + l / 2.0 - w + i.dx.v, pil.y + pil.h - 6.5, w * 2.0, 3.4), 1.7, Cor(ponto.unwrap_or(BR), if fr { 0.94 } else { 0.51 } * op)); }
                     if let Some(mx) = d2.mx { if mx >= x && mx < x + l { dica = Some((i, x + l / 2.0, y)); } }
                 }
             }
@@ -300,6 +317,12 @@ pub fn entrada(c: &mut Casca, e: Ent, p: (f32, f32)) {
                     let mut l: Vec<(String, Option<Acao>)> = vec![(format!("\u{1}{}", i.nome), None), (String::new(), None), (if hs.is_empty() { "Abrir" } else { "Nova janela" }.into(), Some(Box::new(move |c| if let Some(k) = c.dock.l.iter().position(|i| i.id == id) { abrir(c, k); c.dock.f.suja = true; })))];
                     if !hs.is_empty() { l.push((if hs.len() == 1 { "Fechar".into() } else { format!("Fechar as {} janelas", hs.len()) }, Some(Box::new(move |_| for h in hs { win::fechar(HWND(h as *mut _)); })))); }
                     l.push((if solto { "Manter no dock" } else { "Remover do dock" }.into(), Some(Box::new(move |c| fixar(c, id)))));
+                    let ch = c.dock.l[k].ch();
+                    let tem = c.cfg.v.get("icones").and_then(|v| v.get(&ch)).is_some();
+                    let ch2 = ch.clone();
+                    l.push((String::new(), None));
+                    l.push(("Trocar o ícone...".into(), Some(Box::new(move |_| { std::thread::spawn(move || { if let Some(a) = crate::paginas::escolher(false) { icone_novo(&ch, json!({ "img": a })); } }); })))); // numa linha a parte: a barra nao para enquanto a pessoa escolhe
+                    if tem { l.push(("Voltar ao ícone normal".into(), Some(Box::new(move |_| icone_novo(&ch2, Value::Null))))); }
                     c.abrir_menu(cur.0, y, true, l);
                 }
             }
@@ -307,4 +330,6 @@ pub fn entrada(c: &mut Casca, e: Ent, p: (f32, f32)) {
         _ => {}
     }
 }
+/// Grava no config; a barra percebe e refaz o desenho.
+fn icone_novo(ch: &str, v: Value) { let mut c = Cfg::ler(); let mut m = c.v.get("icones").and_then(|v| v.as_object().cloned()).unwrap_or_default(); if v.is_null() { m.shift_remove(ch); } else { m.insert(ch.into(), v); } c.por(&[("icones", Value::Object(m))]); }
 fn soltar(d: &mut Dock) { if let Some(a) = d.ap.take() { if let Some(i) = d.l.iter_mut().find(|i| i.id == a) { i.tq.soltar(); } } }

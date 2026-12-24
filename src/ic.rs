@@ -120,6 +120,32 @@ pub const T_GAROA: char = '\u{f12e}';
 pub const T_CHUVA: char = '\u{f12f}';
 pub const T_NEVE: char = '\u{f130}';
 pub const T_RAIO: char = '\u{f131}';
+// app 5
+pub const SETA_CIMA: char = '\u{f200}';
+pub const SETA_BAIXO: char = '\u{f201}';
+pub const TESOURA: char = '\u{f202}';
+pub const ESTRELA_C: char = '\u{f203}';
+pub const VITRINE: char = '\u{f204}';
+pub const BAIXAR: char = '\u{f205}';
+pub const COMPARTILHAR: char = '\u{f206}';
+pub const CORACAO_C: char = '\u{f207}';
+pub const FILME: char = '\u{f208}';
+pub const VOLTAR: char = '\u{f209}';
+pub const IR: char = '\u{f20a}';
+pub const ABRIR_FORA: char = '\u{f20b}';
+pub const VARINHA: char = '\u{f20c}';
+pub const REGUAS: char = '\u{f20d}';
+pub const PESSOAS: char = '\u{f20e}';
+pub const ENVIAR: char = '\u{f20f}';
+pub const PASTA_A: char = '\u{f210}';
+pub const PLAY_C: char = '\u{f211}';
+pub const PAUSA_C: char = '\u{f212}';
+pub const SELO: char = '\u{f213}';
+pub const CUBO: char = '\u{f214}';
+pub const QUADRO_ANT: char = '\u{f215}';
+pub const QUADRO_PROX: char = '\u{f216}';
+pub const INICIO_CORTE: char = '\u{f217}';
+pub const GRAVAR_C: char = '\u{f218}';
 pub const NOMES: &[(&str, char)] = &[("fa6b.brave", '\u{f100}'), ("fa6b.chrome", '\u{f104}'), ("fa6b.discord", '\u{f101}'), ("fa6b.edge", '\u{f109}'), ("fa6b.figma", '\u{f118}'), ("fa6b.firefox-browser", '\u{f10a}'), ("fa6b.github", '\u{f10e}'), ("fa6b.opera", '\u{f10b}'), ("fa6b.spotify", '\u{f102}'), ("fa6b.steam-symbol", '\u{f103}'), ("fa6b.telegram", '\u{f10d}'), ("fa6b.whatsapp", '\u{f10c}'), ("ph.activity-bold", '\u{f107}'), ("ph.archive-fill", '\u{f119}'), ("ph.arrow-down-bold", '\u{f129}'), ("ph.arrow-fat-line-up", '\u{f128}'), ("ph.arrow-fat-line-up-fill", '\u{f127}'), ("ph.arrow-up-bold", '\u{f12a}'), ("ph.arrows-down-up", '\u{f11f}'), ("ph.article-fill", '\u{f113}'), ("ph.asterisk-bold", '\u{f105}'), ("ph.bell-fill", '\u{f124}'), ("ph.book-open-fill", '\u{e0e6}'), ("ph.calculator-fill", '\u{e538}'), ("ph.calendar-blank-fill", '\u{e10a}'), ("ph.camera-fill", '\u{e10e}'), ("ph.chat-circle-fill", '\u{e168}'), ("ph.clock-fill", '\u{e19a}'), ("ph.cloud-fill", '\u{e1aa}'), ("ph.cloud-fog-fill", '\u{f12d}'), ("ph.cloud-lightning-fill", '\u{f131}'), ("ph.cloud-rain-fill", '\u{f12f}'), ("ph.cloud-snow-fill", '\u{f130}'), ("ph.cloud-sun-fill", '\u{f12c}'), ("ph.code-bold", '\u{f106}'), ("ph.code-fill", '\u{e1bc}'), ("ph.command-bold", '\u{f108}'), ("ph.cpu", '\u{f120}'), ("ph.cube-fill", '\u{f10f}'), ("ph.database-fill", '\u{e1de}'), ("ph.drop-fill", '\u{f12e}'), ("ph.envelope-fill", '\u{e214}'), ("ph.envelope-simple-fill", '\u{f116}'), ("ph.film-strip-fill", '\u{f112}'), ("ph.folder-fill", '\u{e24a}'), ("ph.game-controller-fill", '\u{e26e}'), ("ph.gear-fill", '\u{f132}'), ("ph.gear-six-fill", '\u{e272}'), ("ph.globe-fill", '\u{e288}'), ("ph.headphones-fill", '\u{e2a6}'), ("ph.heart-fill", '\u{e2a8}'), ("ph.house-fill", '\u{e2c2}'), ("ph.image-fill", '\u{e2ca}'), ("ph.lightning-fill", '\u{e2de}'), ("ph.lock-fill", '\u{e2fa}'), ("ph.magnifying-glass-bold", '\u{f11d}'), ("ph.map-pin-fill", '\u{e316}'), ("ph.memory", '\u{f121}'), ("ph.microphone-fill", '\u{e326}'), ("ph.music-notes-fill", '\u{e340}'), ("ph.note-pencil-fill", '\u{e34c}'), ("ph.paint-brush-fill", '\u{e6f0}'), ("ph.play-fill", '\u{e3d0}'), ("ph.power-bold", '\u{f126}'), ("ph.presentation-fill", '\u{f115}'), ("ph.record-fill", '\u{e3ee}'), ("ph.robot-fill", '\u{e762}'), ("ph.scissors-fill", '\u{f110}'), ("ph.skip-back-fill", '\u{f122}'), ("ph.skip-forward-fill", '\u{f123}'), ("ph.sliders-horizontal-bold", '\u{f111}'), ("ph.sparkle-fill", '\u{e6a2}'), ("ph.speaker-high-fill", '\u{e44a}'), ("ph.speaker-low-fill", '\u{f11b}'), ("ph.speaker-slash-fill", '\u{f11c}'), ("ph.squares-four-fill", '\u{e464}'), ("ph.star-fill", '\u{e46a}'), ("ph.storefront-fill", '\u{e470}'), ("ph.sun-fill", '\u{e472}'), ("ph.table-fill", '\u{f114}'), ("ph.terminal-window-fill", '\u{eae8}'), ("ph.text-t-bold", '\u{f117}'), ("ph.toggle-right-fill", '\u{f11e}'), ("ph.trash-fill", '\u{e4a6}'), ("ph.tray-fill", '\u{f125}'), ("ph.wifi-high-bold", '\u{f11a}'), ("ph.windows-logo-fill", '\u{e692}'), ("ph.x-bold", '\u{f12b}')];
 pub fn nome(n: &str) -> Option<char> { NOMES.iter().find(|x| x.0 == n).map(|x| x.1) }
 /// programa, simbolo, cor de cima, cor de baixo

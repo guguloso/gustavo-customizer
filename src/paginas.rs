@@ -1,6 +1,12 @@
 //! As telas.
 #[path = "papel_pg.rs"]
 pub mod papel_pg;
+#[path = "musicas_pg.rs"]
+pub mod musicas_pg;
+#[path = "clipes_pg.rs"]
+pub mod clipes_pg;
+#[path = "visuais_pg.rs"]
+pub mod visuais_pg;
 use crate::ajustes::{self, achar, Aj, Depois, Rec, LISTA};
 use crate::{apps, barra, captura, energia, fundo, ic, regras, sons, terminal, memoria, msi, papel, pc::Pc, reg, ui::*, Correio, Msg};
 use serde_json::{json, Value};
@@ -10,26 +16,26 @@ use windows::Win32::Foundation::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub enum Pg { Inicio, Papel, Descobrir, Icones, Dock, Barra, Ilha, Janelas, Aparencia, Captura, Terminal, Atalhos, Otimizar, Energia, Memoria, Placas, Privacidade, Debloat, Junto, Geral }
+pub enum Pg { Inicio, Papel, Descobrir, Icones, Dock, Barra, Ilha, Janelas, Aparencia, Visuais, Loja, Captura, Clipes, Terminal, Atalhos, Otimizar, Energia, Memoria, Placas, Privacidade, Debloat, Junto, Geral }
 use Pg::*;
 const MENU: &[(&str, &[(Pg, char, &str)])] = &[
     ("", &[(Inicio, ic::HOUSE, "Início")]),
-    ("Visual", &[(Aparencia, ic::PALETA, "Aparência"), (Papel, ic::IMAGEM, "Papel de parede"), (Descobrir, ic::GLOBO, "Descobrir"), (Icones, ic::FORMAS, "Ícones"), (Dock, ic::APP_WINDOW, "Dock"), (Barra, ic::BROWSER, "Barra de cima"), (Ilha, ic::PILL, "Dynamic Island"), (Janelas, ic::STACK, "Janelas")]),
-    ("Ferramentas", &[(Captura, ic::CAMERA, "Print e gravação"), (Terminal, ic::TERMINAL, "Terminal"), (Atalhos, ic::TECLADO, "Atalhos")]),
+    ("Visual", &[(Aparencia, ic::PALETA, "Aparência"), (Visuais, ic::VARINHA, "Visuais"), (Papel, ic::IMAGEM, "Papel de parede"), (Descobrir, ic::GLOBO, "Descobrir"), (Icones, ic::FORMAS, "Ícones"), (Dock, ic::APP_WINDOW, "Dock"), (Barra, ic::BROWSER, "Barra de cima"), (Ilha, ic::PILL, "Dynamic Island"), (Janelas, ic::STACK, "Janelas")]),
+    ("Ferramentas", &[(Captura, ic::CAMERA, "Print e gravação"), (Clipes, ic::FILME, "Clipes"), (Terminal, ic::TERMINAL, "Terminal"), (Atalhos, ic::TECLADO, "Atalhos"), (Loja, ic::VITRINE, "Loja Rust")]),
     ("Desempenho", &[(Otimizar, ic::LIGHTNING, "Otimizar"), (Energia, ic::GAUGE, "Processador"), (Memoria, ic::MEMORY, "Memória e limpeza"), (Placas, ic::GRAPHICS_CARD, "Placas (MSI)")]),
     ("Sistema", &[(Privacidade, ic::EYE_SLASH, "Privacidade"), (Debloat, ic::TRASH, "Debloat"), (Junto, ic::ROCKET, "Inicialização"), (Geral, ic::GEAR, "Geral")]),
 ];
 /// O que a busca encontra, com outras palavras que a pessoa pode digitar.
 const BUSCA: &[(Pg, usize, &str, &str)] = &[
     (Aparencia, 0, "Tema e cor de destaque", "acento cores claro escuro modo"), (Aparencia, 0, "Vidro e transparência", "blur fosco intensidade"),
-    (Descobrir, 0, "Descobrir papéis de parede", "hub baixar wallhaven steam oficina motion nasa pexels animado foto site"), (Papel, 0, "Papéis de parede", "wallpaper engine wallhaven video link"), (Papel, 1, "Pausar papel em tela cheia", "jogo maximizada bateria desempenho regras"), (Papel, 1, "Volume e velocidade do papel", "som"), (Papel, 1, "Trocar papel sozinho", "playlist lista sorteio"), (Papel, 1, "Videoclipe da música", "clipe 13 balas nebrugg"),
+    (Visuais, 0, "Visuais por script", "tema script dock barra personalizar custom neon onda codigo javascript"), (Visuais, 1, "Visuais da comunidade", "hub compartilhar baixar tema pessoas"), (Loja, 0, "Loja de apps em Rust", "playstore instalar programa app zed alacritty rustdesk"), (Descobrir, 0, "Descobrir papéis de parede", "hub baixar wallhaven steam oficina motion nasa pexels animado foto site"), (Papel, 0, "Papéis de parede", "wallpaper engine wallhaven video link"), (Papel, 1, "Pausar papel em tela cheia", "jogo maximizada bateria desempenho regras"), (Papel, 1, "Volume e velocidade do papel", "som"), (Papel, 1, "Trocar papel sozinho", "playlist lista sorteio"), (Papel, 4, "Papel de parede de cada música", "musica spotify youtube videoclipe clipe 13 balas nebrugg artista"),
     (Icones, 0, "Trocar ícone de um programa", "ios app padrao imagem"), (Icones, 0, "Ícones na área de trabalho", "ios desktop"), (Dock, 0, "Tamanho e zoom do dock", "espaço cantos distancia"), (Barra, 0, "O que aparece na barra", "relogio data segundos cpu rede busca som"), (Ilha, 0, "Letra da música e avisos", "lyrics notificação clima"), (Janelas, 0, "Animação das janelas", "genio minimizar transparente"),
-    (Captura, 0, "Print da tela", "screenshot captura pasta foto recorte jpg png"), (Captura, 1, "Gravar a tela", "gravador gravacao video som audio microfone fps mp4 qualidade"), (Captura, 0, "Conta-gotas", "cor hex rgb"), (Terminal, 0, "Tema do terminal", "cores fonte cursor"), (Terminal, 1, "Comandos prontos", "kit dns ip sfc ping"), (Terminal, 2, "Prompt e comandos curtos", "powershell perfil git"),
+    (Captura, 0, "Print da tela", "screenshot captura pasta foto recorte jpg png"), (Captura, 1, "Gravar a tela", "gravador gravacao video som audio microfone fps mp4 qualidade"), (Clipes, 0, "Meus clipes", "medal clipar video jogo cortar editar discord"), (Clipes, 1, "Clipar os últimos segundos", "medal obs replay gravar jogo qualidade 60 fps bitrate microfone"), (Captura, 0, "Conta-gotas", "cor hex rgb"), (Terminal, 0, "Tema do terminal", "cores fonte cursor"), (Terminal, 1, "Comandos prontos", "kit dns ip sfc ping"), (Terminal, 2, "Prompt e comandos curtos", "powershell perfil git"),
     (Atalhos, 0, "Teclas de atalho", "bind keybind hotkey teclado"), (Atalhos, 0, "Criar atalho para programa ou site", "bind abrir"),
     (Otimizar, 0, "Otimizar este PC", "fps jogos mouse"), (Energia, 0, "Plano de energia e núcleos", "cpu turbo parking"), (Memoria, 0, "Liberar memória e temporários", "ram limpar"), (Placas, 0, "Modo MSI", "gpu latencia"), (Privacidade, 0, "Privacidade", "telemetria anuncios"), (Debloat, 0, "Remover apps do Windows", "bloatware"), (Junto, 0, "Programas que abrem com o Windows", "startup inicializar"), (Geral, 0, "Discord sem som", "notificação mudo"), (Geral, 0, "Desfazer tudo e ponto de restauração", "backup"),
 ];
 
-pub enum Acao { Prompt(bool, bool), Lote(Vec<&'static str>), Desfazer, Remover(Vec<String>), Temp, Hz(u32), Voltar(Vec<&'static str>), PontoRest }
+pub enum Acao { Prompt(bool, bool), Lote(Vec<&'static str>), Desfazer, Remover(Vec<String>), Temp, Hz(u32), ApagarClipe(std::path::PathBuf), ApagarVisual(String), InstalarApp(usize), TirarPapel(papel::Papel), Voltar(Vec<&'static str>), PontoRest }
 struct Modal { titulo: String, texto: String, itens: Vec<String>, botao: String, perigo: bool, acao: Acao }
 
 pub struct App {
@@ -40,7 +46,7 @@ pub struct App {
     temp: Option<(u64, u32)>, ocupado: Option<String>, papel: String, volta: u32,
     papeis: Option<Vec<papel::Papel>>, filtro: usize, usando: String, refoto: bool,
     aba: usize, pcfg: Value, cap: Option<Cap>, ocupadas: Vec<String>,
-    rol_lado: f32, busca: String, campos: HashMap<&'static str, String>, dock_l: Vec<(String, String, String)>, escolhido: Option<usize>, cor_i: usize, fontes: Vec<&'static str>, wt: bool, hub: papel_pg::Hub, opcoes: bool,
+    rol_lado: f32, busca: String, campos: HashMap<&'static str, String>, dock_l: Vec<(String, String, String)>, escolhido: Option<usize>, cor_i: usize, fontes: Vec<&'static str>, wt: bool, hub: papel_pg::Hub, opcoes: bool, mus: musicas_pg::Mus, clp: clipes_pg::Clp, vis: visuais_pg::Vis, digita: bool, ray: Option<(u32, bool)>, tira: Option<papel::Papel>,
 }
 #[derive(Clone, Copy, PartialEq)]
 enum Cap { Tecla(&'static str), Meu(usize) }
@@ -58,14 +64,16 @@ impl App {
     pub fn ir_opcoes(&mut self) { self.usando = papel::atual(); self.pg = Papel; self.aba = 3; self.outra = true; }
     pub fn novo(cor: Correio, pg: Option<String>) -> App {
         let op = pg.as_deref().map(|p| p == "opcoes");
-        let pg = match pg.as_deref() { Some("papel" | "opcoes") => Papel, Some("descobrir") => Descobrir, Some("icones") => Icones, Some("aparencia") => Aparencia, Some("captura") => Captura, Some("terminal") => Terminal, Some("atalhos") => Atalhos, Some("dock") => Dock, Some("barra") => Barra, Some("ilha") => Ilha, Some("janelas") => Janelas, Some("otimizar") => Otimizar, Some("processador") => Energia, Some("memoria") => Memoria, Some("placas") => Placas, Some("privacidade") => Privacidade, Some("debloat") => Debloat, Some("inicializacao") => Junto, Some("geral") => Geral, _ => Inicio };
+        let mu = pg.as_deref() == Some("musicas");
+        let pg = match pg.as_deref() { Some("papel" | "opcoes" | "musicas") => Papel, Some("descobrir") => Descobrir, Some("icones") => Icones, Some("aparencia") => Aparencia, Some("captura") => Captura, Some("galeria") => Clipes, Some("visuais") => Visuais, Some("loja") => Loja, Some("terminal") => Terminal, Some("atalhos") => Atalhos, Some("dock") => Dock, Some("barra") => Barra, Some("ilha") => Ilha, Some("janelas") => Janelas, Some("otimizar") => Otimizar, Some("processador") => Energia, Some("memoria") => Memoria, Some("placas") => Placas, Some("privacidade") => Privacidade, Some("debloat") => Debloat, Some("inicializacao") => Junto, Some("geral") => Geral, _ => Inicio };
         let op = op == Some(true);
         let mut a = App { cor, pg, rol: HashMap::new(), outra: false, pc: None, cfg: barra::Cfg::ler(), ligada: barra::rodando(), admin: memoria::admin(), modal: None, aviso: None, estado: HashMap::new(), reiniciar: false,
             uso: Default::default(), mem: memoria::ler(), maiores: vec![], planos: vec![], ops: HashMap::new(), placas: vec![], apps: None, marcados: HashSet::new(), junto: vec![], temp: None, ocupado: None,
-            papel: reg::sz(reg::Raiz::U, r"Control Panel\Desktop", "WallPaper").unwrap_or_default(), volta: 0, papeis: None, filtro: 0, usando: papel::atual(), refoto: false, aba: if op { 3 } else { 0 }, pcfg: regras::ler(), cap: None, ocupadas: vec![], rol_lado: 0.0, busca: String::new(), campos: HashMap::new(), dock_l: vec![], escolhido: None, cor_i: 0, fontes: vec![], wt: false, hub: Default::default(), opcoes: false };
+            papel: reg::sz(reg::Raiz::U, r"Control Panel\Desktop", "WallPaper").unwrap_or_default(), volta: 0, papeis: None, filtro: 0, usando: papel::atual(), refoto: false, aba: if op { 3 } else { 0 }, pcfg: regras::ler(), cap: None, ocupadas: vec![], rol_lado: 0.0, busca: String::new(), campos: HashMap::new(), dock_l: vec![], escolhido: None, cor_i: 0, fontes: vec![], wt: false, hub: Default::default(), opcoes: false, mus: Default::default(), clp: Default::default(), vis: Default::default(), digita: false, ray: None, tira: None };
         a.vestir();
         a.reler();
         a.entrar(pg);
+        if mu { a.aba = 4; }
         a
     }
     /// Cor de destaque e tema deste app acompanham a barra.
@@ -75,9 +83,14 @@ impl App {
         self.pg = p;
         if self.cap.take().is_some() { fundo::reler(); }
         self.aba = 0;
+        self.mus_sair();
+        self.clp_sair();
         self.pcfg = regras::ler();
         match p {
             Atalhos | Captura => self.ler_ocupadas(),
+            Visuais => { self.cfg = barra::Cfg::ler(); self.vis_entrar(); }
+            Loja => self.loja_entrar(),
+            Clipes => { self.ler_ocupadas(); self.clp_entrar(); }
             Terminal => { self.fontes = terminal::fontes(); self.wt = terminal::tem_wt(); self.ler_ocupadas(); }
             Icones => { self.cfg = barra::Cfg::ler(); self.ler_dock(); }
             Otimizar | Privacidade => self.reler(),
@@ -101,6 +114,8 @@ impl App {
         let l = barra::rodando();
         let mudou = l != self.ligada;
         self.ligada = l;
+        if self.pg == Clipes { return self.clp_tique(); }
+        if self.pg == Visuais { if self.aba == 0 && self.volta % 2 == 0 { self.vis_ler(false); } return true; }
         if self.pg == Energia { self.uso.medir(); return true; }
         if self.pg == Memoria { self.mem = memoria::ler(); if self.volta % 3 == 0 { self.maiores = memoria::maiores(7); } return true; }
         mudou || self.aviso.is_some()
@@ -108,7 +123,7 @@ impl App {
     /// Devolve true quando a tecla foi usada aqui (escolhendo um atalho).
     pub fn tecla(&mut self, k: u16) -> bool {
         use windows::Win32::UI::Input::KeyboardAndMouse::GetKeyState;
-        let Some(c) = self.cap else { if k == 27 { self.modal = None; } return false };
+        let Some(c) = self.cap else { if k == 27 { self.modal = None; } return !self.digita && self.clp_tecla(k) };
         if matches!(k, 0x10..=0x12 | 0x5b | 0x5c | 0xa0..=0xa5) { return true; } // ainda segurando Ctrl, Alt...
         let ap = |v: i32| unsafe { GetKeyState(v) } < 0;
         let m = ap(0x12) as u32 | (ap(0x11) as u32) << 1 | (ap(0x10) as u32) << 2 | ((ap(0x5b) || ap(0x5c)) as u32) << 3;
@@ -147,6 +162,10 @@ impl App {
             Msg::Aviso(s, ok) => { self.ocupado = None; self.dizer(s, ok); self.mem = memoria::ler(); if self.pg == Papel { self.usando = papel::atual(); self.papel = reg::sz(reg::Raiz::U, r"Control Panel\Desktop", "WallPaper").unwrap_or_default(); self.refoto = true; self.procurar(); } }
             Msg::Removido(id, r) => { match r { Ok(()) => { self.marcados.remove(&id); if let Some(Ok(a)) = &mut self.apps { a.retain(|x| x.id != id); } } Err(e) => { self.marcados.remove(&id); self.dizer(format!("Não saiu: {}", e.lines().next().unwrap_or("erro")), false) } } }
             Msg::Dock => self.ler_dock(),
+            Msg::Acorda => {}
+            Msg::Clipes(m) => self.clp_chegou(m),
+            Msg::Vis(m) => self.vis_chegou(m),
+            Msg::Mus(m) => self.mus_chegou(m),
             Msg::Hub(m) => self.hub_chegou(m),
             Msg::Teclas => self.ler_ocupadas(),
             Msg::Papeis(l) => self.papeis = Some(l),
@@ -186,6 +205,10 @@ impl App {
             Acao::Remover(v) => { self.ocupado = Some("Removendo...".into()); self.cor.fundo(move |c| { for i in v { let r = apps::remover(&i); c.manda(Msg::Removido(i, r)); } c.manda(Msg::Fim); }); }
             Acao::Temp => { self.ocupado = Some("Limpando...".into()); self.cor.fundo(|c| { let (b, n) = apps::temporarios(true); let (rb, rn) = apps::temporarios(false); c.manda(Msg::Temp(rb, rn)); c.manda(Msg::Aviso(format!("{} liberados em {n} arquivos", gb(b)), true)); }); }
             Acao::Hz(h) => match crate::pc::por_hz(h) { Ok(()) => { if let Some(p) = &mut self.pc { p.hz = h; } self.dizer(format!("Monitor em {h} Hz"), true) } Err(e) => self.dizer(format!("Não mudou: {e}"), false) },
+            Acao::ApagarVisual(n) => self.vis_apagar(&n),
+            Acao::InstalarApp(k) => self.loja_instalar(k),
+            Acao::ApagarClipe(p) => self.clp_apagar(p),
+            Acao::TirarPapel(p) => self.tirar_papel(p),
             Acao::Prompt(p, c) => { match terminal::liberar_scripts().and_then(|_| terminal::perfil(p, c)) { Ok(()) => { self.pap("term_prompt", json!(p)); self.pap("term_curtos", json!(c)); self.dizer("Pronto. Abra um PowerShell novo".into(), true) } Err(e) => self.dizer(e, false) } }
             Acao::PontoRest => { self.ocupado = Some("Criando ponto de restauração...".into()); self.cor.fundo(|c| match ponto() { Ok(()) => c.manda(Msg::Aviso("Ponto de restauração criado".into(), true)), Err(e) => c.manda(Msg::Aviso(e, false)) }); }
         }
@@ -194,6 +217,7 @@ impl App {
     // moldura ---------------------------------------------------
     pub fn desenhar(&mut self, u: &mut Ui, w: f32, h: f32, hw: HWND) {
         let (rato, cl) = (u.mouse, u.clique);
+        self.digita = u.foco.is_some();
         if self.modal.is_some() { u.mouse = (-1.0, -1.0); u.clique = false; }
         const L: f32 = 244.0;
         let ac = acento();
@@ -281,7 +305,9 @@ impl App {
         let en = u.mola(id("entra"), 1.0, 260.0, 26.0);
         u.recortar(area);
         let y0 = area.y + 6.0 - v + 14.0 * (1.0 - en);
+        let tinha = self.modal.is_some();
         let fim = self.pagina(u, x, y0, larg);
+        if self.modal.is_some() != tinha { self.outra = true; } // a caixa abriu: desenha ja, sem esperar o mouse mexer
         
         u.soltar();
         let alt = fim - y0 + 34.0;
@@ -410,7 +436,7 @@ impl App {
     // paginas ----------------------------------------------------
     fn pagina(&mut self, u: &mut Ui, x: f32, y: f32, w: f32) -> f32 {
         match self.pg {
-            Inicio => self.p_inicio(u, x, y, w), Aparencia => self.p_aparencia(u, x, y, w), Icones => self.p_icones(u, x, y, w), Captura => self.p_captura(u, x, y, w), Terminal => self.p_terminal(u, x, y, w), Atalhos => self.p_atalhos(u, x, y, w), Papel => self.p_papel(u, x, y, w), Descobrir => self.p_hub(u, x, y, w), Dock => self.p_dock(u, x, y, w), Barra => self.p_barra(u, x, y, w), Ilha => self.p_ilha(u, x, y, w), Janelas => self.p_janelas(u, x, y, w),
+            Inicio => self.p_inicio(u, x, y, w), Aparencia => self.p_aparencia(u, x, y, w), Icones => self.p_icones(u, x, y, w), Captura => self.p_captura(u, x, y, w), Clipes => self.p_clipes(u, x, y, w), Visuais => self.p_visuais(u, x, y, w), Loja => self.p_loja(u, x, y, w), Terminal => self.p_terminal(u, x, y, w), Atalhos => self.p_atalhos(u, x, y, w), Papel => self.p_papel(u, x, y, w), Descobrir => self.p_hub(u, x, y, w), Dock => self.p_dock(u, x, y, w), Barra => self.p_barra(u, x, y, w), Ilha => self.p_ilha(u, x, y, w), Janelas => self.p_janelas(u, x, y, w),
             Otimizar => self.p_otimizar(u, x, y, w), Energia => self.p_energia(u, x, y, w), Memoria => self.p_memoria(u, x, y, w), Placas => self.p_placas(u, x, y, w),
             Privacidade => self.p_privacidade(u, x, y, w), Debloat => self.p_debloat(u, x, y, w), Junto => self.p_junto(u, x, y, w), Geral => self.p_geral(u, x, y, w),
         }
@@ -702,7 +728,7 @@ impl App {
             if u.botao(r(x + 140.0, y, 130.0, 36.0), "Gravar uma área", 0, true) { fundo::pedir("gravar_area"); }
             y += 54.0;
             y = self.grupo_teclas(u, x, y, w, &["gravar", "gravar_area"]);
-            y = self.segsn(u, x, y, w, &[("video_fps", "Quadros por segundo", "60 deixa o movimento mais suave", 60, &[(30, "30"), (60, "60"), (120, "120")]), ("video_conta", "Contagem antes de começar", "", 3, &[(0, "Não"), (3, "3 s"), (5, "5 s")])]);
+            y = self.segsn(u, x, y, w, &[("video_fps", "Quadros por segundo", "60 deixa o movimento mais suave", 60, &[(30, "30"), (60, "60"), (120, "120")]), ("video_alt", "Resolução", "Menor deixa o arquivo mais leve", 0, &[(0, "Da tela"), (1080, "1080p"), (720, "720p"), (480, "480p")]), ("video_conta", "Contagem antes de começar", "", 3, &[(0, "Não"), (3, "3 s"), (5, "5 s")])]);
             y = self.segsp(u, x, y, w, &[("video_qualidade", "Qualidade", "Quanto maior, maior o arquivo", &[("leve", "Leve"), ("boa", "Boa"), ("maxima", "Máxima")])]);
             y = self.chavesp(u, x, y, w, &[("video_som", true, "Som do PC", ""), ("video_mic", false, "Microfone", "Grava junto com o som do PC"), ("video_cursor", true, "Mostrar o cursor", "")]);
             y = self.reguasp(u, x, y, w, &[("video_vol_pc", "Volume do PC no vídeo", "", 100, 0.0, 200.0, "%"), ("video_vol_mic", "Volume do microfone no vídeo", "", 100, 0.0, 200.0, "%")]);
@@ -888,20 +914,23 @@ impl App {
     }
     fn p_papel(&mut self, u: &mut Ui, x: f32, y: f32, w: f32) -> f32 {
         if self.aba == 3 { let y = self.titulo(u, x, y, w, "Personalizar", "O que o autor deste papel deixou mudar. Aparece na hora."); return self.p_opcoes(u, x, y, w); }
-        let mut y = self.titulo(u, x, y, w, "Papel de parede", ["Copie um link do Wallhaven, da oficina do Wallpaper Engine ou direto de uma imagem ou vídeo, e clique em Colar link.", "Quando ele deve pausar, som, velocidade e troca automática. As regras de pausa também valem para os papéis do Wallpaper Engine.", "Funcionam em qualquer lugar do Windows. Clique num atalho para trocar as teclas."][self.aba]);
-        const ABAS: [&str; 3] = ["Papéis", "Ajustes", "Teclas de atalho"];
+        let mut y = self.titulo(u, x, y, w, "Papel de parede", if self.aba == 4 { "Escolha um papel para cada música. Ele entra devagar quando ela toca e sai quando acaba." } else { ["Copie um link do Wallhaven, da oficina do Wallpaper Engine ou direto de uma imagem ou vídeo, e clique em Colar link.", "Quando ele deve pausar, som, velocidade e troca automática. As regras de pausa também valem para os papéis do Wallpaper Engine.", "Funcionam em qualquer lugar do Windows. Clique num atalho para trocar as teclas."][self.aba] });
+        const ABAS: [&str; 4] = ["Papéis", "Músicas", "Ajustes", "Teclas de atalho"];
+        const QUAL: [usize; 4] = [0, 4, 1, 2];
         let lg: f32 = ABAS.iter().map(|a| u.larg(a, 12.0, 500) + 24.0).sum::<f32>() + 4.0;
-        if let Some(k) = u.seg(id("abas_papel"), x + lg, y, &ABAS, self.aba) { self.aba = k; if self.cap.take().is_some() { fundo::reler(); } self.ler_ocupadas(); }
+        if let Some(k) = u.seg(id("abas_papel"), x + lg, y, &ABAS, QUAL.iter().position(|q| *q == self.aba).unwrap_or(0)) { self.aba = QUAL[k]; self.mus_sair(); if self.cap.take().is_some() { fundo::reler(); } self.ler_ocupadas(); }
         y += 46.0;
+        if self.aba == 4 { return self.p_musicas(u, x, y, w); }
         if self.aba == 1 { return self.p_papel_ajustes(u, x, y, w); }
         if self.aba == 2 { return self.p_papel_teclas(u, x, y, w); }
         let livre = self.ocupado.is_none();
-        if u.botao(r(x, y, 120.0, 34.0), "Colar link", 1, livre) { match colado() { Some(l) => self.trazer(l), None => self.dizer("Copie um link primeiro".into(), false) } }
-        if u.botao(r(x + 130.0, y, 140.0, 34.0), "Escolher arquivo", 0, livre) { if let Some(a) = escolher(false) { self.trazer(a); } }
-        if u.botao(r(x + 280.0, y, 130.0, 34.0), "Troca rápida", 0, true) { if let Ok(e) = std::env::current_exe() { let _ = std::process::Command::new(e).arg("--seletor").spawn(); } }
-        if u.botao(r(x + 420.0, y, 130.0, 34.0), "Voltar ao meu", 0, livre && !self.usando.is_empty()) { match papel::original() { Ok(()) => { self.usando.clear(); self.refoto = true; self.dizer("Seu papel de parede voltou".into(), true) } Err(e) => self.dizer(e, false) } }
+        if u.botao(r(x, y, 100.0, 34.0), "Colar link", 1, livre) { match colado() { Some(l) => self.trazer(l), None => self.dizer("Copie um link primeiro".into(), false) } }
+        if u.botao(r(x + 108.0, y, 134.0, 34.0), "Escolher arquivo", 0, livre) { if let Some(a) = escolher(false) { self.trazer(a); } }
+        if u.botao(r(x + 250.0, y, 112.0, 34.0), "Troca rápida", 0, true) { if let Ok(e) = std::env::current_exe() { let _ = std::process::Command::new(e).arg("--seletor").spawn(); } }
+        if u.botao(r(x + 370.0, y, 72.0, 34.0), "Livre", 0, livre && !self.usando.is_empty()) { match papel::aplicar(&papel::papel_livre()) { Ok(()) => { self.usando.clear(); self.refoto = true; self.dizer("Sem papel animado. Voltou o fundo do Windows".into(), true) } Err(e) => self.dizer(e, false) } }
+        if u.botao(r(x + 450.0, y, 106.0, 34.0), "Abrir pasta", 0, true) { crate::acoes::abrir(&papel::pasta().to_string_lossy(), ""); }
         if self.volta % 30 == 0 || u.clique { self.opcoes = self.tem_opcoes(); }
-        if self.opcoes && u.botao(r(x + 560.0, y, 120.0, 34.0), "Personalizar", 0, true) { self.aba = 3; self.outra = true; u.clique = false; }
+        if self.opcoes && u.botao(r(x + 564.0, y, 116.0, 34.0), "Personalizar", 0, true) { self.aba = 3; self.outra = true; u.clique = false; }
         y += 52.0;
         let Some(l) = self.papeis.clone() else { u.txt(r(x, y, w, 60.0), "Procurando...", 13.0, 500, Cor(BR, 0.55), Al::C); return y + 60.0 };
         let (nm, nw) = (l.iter().filter(|p| !p.we).count(), l.iter().filter(|p| p.we).count());
@@ -914,6 +943,18 @@ impl App {
             u.txt(r(x + 16.0, y, w - 32.0, 76.0), if self.filtro == 2 { "Não achei papéis do Wallpaper Engine na Steam deste PC" } else { "Nada aqui ainda. Copie um link e clique em Colar link" }, 13.0, 500, Cor(BR, 0.55), Al::C);
             return y + 76.0;
         }
+        let sel = self.usando.clone();
+        self.tira = None;
+        let (toque, y) = self.grade(u, x, y, w, &g, &sel, livre);
+        if let Some(p) = self.tira.take() { self.modal = Some(Modal { titulo: "Apagar este papel?".into(), texto: "O arquivo vai para a Lixeira do Windows. Dá para recuperar de lá.".into(), itens: vec![p.nome.clone()], botao: "Apagar".into(), perigo: true, acao: Acao::TirarPapel(p) }); }
+        if let Some(p) = toque { self.usar_papel(p); }
+        y
+    }
+    fn tirar_papel(&mut self, p: papel::Papel) {
+        match papel::tirar(&p) { Ok(()) => { if let Some(l) = &mut self.papeis { l.retain(|x| x.arq != p.arq); } self.usando = papel::atual(); self.dizer("Foi para a Lixeira".into(), true); } Err(e) => self.dizer(format!("Não saiu: {e}"), false) }
+    }
+    /// Os papeis em quatro colunas. Devolve o que foi clicado e onde a grade acaba.
+    fn grade(&mut self, u: &mut Ui, x: f32, y: f32, w: f32, g: &[&papel::Papel], usando: &str, livre: bool) -> (Option<papel::Papel>, f32) {
         let q = (w - 36.0) / 4.0;
         let a = q * 9.0 / 16.0;
         u.carga = 2;
@@ -921,18 +962,24 @@ impl App {
         for (k, p) in g.iter().enumerate() {
             let c = r(x + (k % 4) as f32 * (q + 12.0), y + (k / 4) as f32 * (a + 36.0), q, a);
             if c.y > 1600.0 || c.y + a + 36.0 < 0.0 { continue; } // fora da tela: nem abre a previa
-            let (s, cl) = u.area(c);
-            let sel = p.arq.to_string_lossy() == self.usando;
+            let (s, mut cl) = u.area(c);
+            let sel = p.arq.to_string_lossy() == usando;
             let v = u.mola(id(&p.arq.to_string_lossy()), s as u8 as f32, 420.0, 30.0);
             let c2 = c.dentro(-2.0 * v);
             if p.previa.as_os_str().is_empty() || !u.foto(&p.previa.to_string_lossy(), c2, 10.0) { u.ret(c2, 10.0, Cor(CARTAO, 1.0)); u.ico(c.x + q / 2.0, c.y + a / 2.0, 22.0, ic::IMAGEM, Cor(BR, 0.25)); }
             if sel { u.borda(c.dentro(-3.0), 12.0, Cor(acento(), 1.0), 2.0); }
             if p.tipo != papel::Tipo::Imagem { u.bola(c.x + q - 17.0, c.y + 17.0, 10.0, Cor(0, 0.6)); u.ico(c.x + q - 16.5, c.y + 17.0, 10.0, ic::PLAY, Cor(BR, 0.95)); }
             u.txt(r(c.x + 2.0, c.y + a + 5.0, q - 4.0, 18.0), &p.nome, 11.5, if sel { 600 } else { 500 }, Cor(BR, if sel { 1.0 } else { 0.7 }), Al::E);
+            if s && livre && self.pg == Papel && self.aba == 0 && papel::apagavel(p).is_some() {
+                let b = r(c.x + 7.0, c.y + 7.0, 26.0, 26.0);
+                let (sb, cb) = u.area(b);
+                u.bola(b.x + 13.0, b.y + 13.0, 13.0, if sb { Cor(VERMELHO, 1.0) } else { Cor(0, 0.65) });
+                u.ico(b.x + 13.0, b.y + 13.0, 13.0, ic::TRASH, Cor(0xfffffe, 1.0));
+                if cb { cl = false; self.tira = Some((*p).clone()); }
+            }
             if cl && livre { toque = Some((*p).clone()); }
         }
-        if let Some(p) = toque { self.usar_papel(p); }
-        y + g.len().div_ceil(4) as f32 * (a + 36.0)
+        (toque, y + g.len().div_ceil(4) as f32 * (a + 36.0))
     }
     /// Como segs, mas gravando nos ajustes do papel de parede.
     fn segsp(&mut self, u: &mut Ui, x: f32, y: f32, w: f32, l: &[(&'static str, &str, &str, &[(&str, &str)])]) -> f32 {
@@ -1011,14 +1058,14 @@ impl App {
             ("ordem", "Ordem", "", &[("seguida", "Em sequência"), ("sorteio", "Sorteio")]),
         ]);
         y = self.rotulo(u, x, y, "Outros");
-        y = self.segs(u, x, y, w, &[("clipe_onde", "Videoclipe da música", "Quando toca uma música que tem clipe na pasta", &[("papel", "Papel de parede"), ("janela", "Janelinha")])]);
         self.cartao(u, x, y, w, 108.0);
         self.linha(u, r(x, y, w, 54.0), 0, None, "Abrir com o Windows", "Papel de parede animado e teclas de atalho", 60.0);
         let ini = self.pcfg["inicio"] != false;
         if u.chave(id("pp_ini"), x + w - 58.0, y + 14.5, ini, true) { self.pap("inicio", json!(!ini)); }
         self.linha(u, r(x, y + 54.0, w, 54.0), 1, None, "Wallpaper Engine", "Só é usado nas cenas em 3D e nas páginas da internet", 120.0);
         if u.botao(r(x + w - 104.0, y + 66.0, 90.0, 30.0), "Abrir", 0, true) { papel::abrir_we(); }
-        y + 108.0
+        y += 108.0;
+        y
     }
     fn p_papel_teclas(&mut self, u: &mut Ui, x: f32, y: f32, w: f32) -> f32 {
         let y = self.grupo_teclas(u, x, y, w, &["leque", "prox", "ant", "sorte", "pausa", "mudo"]);
@@ -1052,7 +1099,7 @@ impl App {
         y = self.chaves(u, x, y, w, &[("mostra_barra", true, None, "Mostrar a barra", ""), ("relogio_barra", false, None, "Relógio na barra", "A hora já aparece na ilha"), ("ver_data", true, None, "Data", ""), ("ver_segundos", false, None, "Segundos", "")]);
         y = self.chaves(u, x, y, w, &[("ver_stats", false, None, "CPU e memória", ""), ("ver_rede", false, None, "Velocidade da rede", "")]);
         y = self.rotulo(u, x, y, "Botões");
-        self.chaves(u, x, y, w, &[("ver_titulo", true, None, "Título da janela", ""), ("ver_rede_botao", true, None, "Rede", ""), ("ver_som", true, None, "Som", ""), ("ver_busca", true, None, "Busca", ""), ("ver_central", true, None, "Central de controle", "")])
+        self.chaves(u, x, y, w, &[("ver_titulo", true, None, "Título da janela", ""), ("ver_rede_botao", true, None, "Rede", ""), ("ver_bandeja", true, None, "Setinha dos apps abertos", "Os programas em segundo plano, como no Windows"), ("ver_som", true, None, "Som", ""), ("ver_busca", true, None, "Busca", ""), ("ver_central", true, None, "Central de controle", "")])
     }
     fn p_ilha(&mut self, u: &mut Ui, x: f32, y: f32, w: f32) -> f32 {
         let y = self.titulo(u, x, y, w, "Dynamic Island", "");
@@ -1324,8 +1371,19 @@ impl App {
         y = self.chaves(u, x, y, w, &[("autostart", true, Some((ic::ROCKET, 0x64d2ff)), "Iniciar com o Windows", ""), ("esconder_icones", false, Some((ic::DESKTOP, 0x8e8e93)), "Esconder ícones da área de trabalho", "")]);
         self.cartao(u, x, y, w, 56.0);
         self.linha(u, r(x, y, w, 56.0), 0, Some((ic::SPEAKER, 0x5865f2)), "Discord sem som", "Tira do mudo e religa os avisos dele no Windows", 120.0);
+        // busca
+        let yr = y + 74.0;
+        if self.ray.is_none_or(|r| self.volta >= r.0 + 5) { self.ray = Some((self.volta, crate::raycast::instalado())); }
+        let tem = self.ray.is_some_and(|r| r.1);
+        self.cartao(u, x, yr, w, 56.0);
+        self.linha(u, r(x, yr, w, 56.0), 0, Some((ic::LUPA, 0xff6363)), "Raycast", if tem { "Instalado. A lupa da barra e o Alt+Espaço abrem ele" } else { "Busca completa no lugar da nossa. Instala pelo winget, numa janela do terminal" }, 130.0);
+        if u.botao(r(x + w - 114.0, yr + 13.0, 100.0, 30.0), if tem { "Abrir" } else { "Instalar" }, if tem { 0 } else { 1 }, true) {
+            if tem { crate::raycast::abrir(); }
+            else if terminal::tem_winget() { terminal::rodar(terminal::RAYCAST, false); self.dizer("Siga no terminal. Se ele perguntar dos termos, responda Y".into(), true); }
+            else { crate::acoes::abrir("https://www.raycast.com/windows", ""); self.dizer("Este Windows não tem o winget. Abri o site do Raycast para baixar por lá".into(), true); }
+        }
         if u.botao(r(x + w - 104.0, y + 13.0, 90.0, 30.0), "Arrumar", 0, self.ocupado.is_none()) { self.ocupado = Some("Olhando o som...".into()); self.cor.fundo(|c| { let aberto = sons::discord_aberto(); let f = sons::arrumar(); c.manda(Msg::Aviso(if let Some(p) = f.first() { format!("Arrumado. {p}") } else if !aberto { "Abra o Discord e tente de novo".into() } else { "No Windows está tudo certo. Veja Notificações e Modo Streamer no Discord".into() }, !f.is_empty() || aberto)); }); }
-        y += 74.0;
+        y += 148.0;
         self.cartao(u, x, y, w, 116.0);
         self.linha(u, r(x, y, w, 58.0), 0, Some((ic::SALVAR, 0x0a84ff)), &format!("Versão {}", crate::atualiza::curta(crate::atualiza::ATUAL)), "As versões novas vêm do GitHub do Gustavo", 140.0);
         if u.botao(r(x + w - 124.0, y + 14.0, 110.0, 30.0), "Procurar nova", 0, self.ocupado.is_none()) {
@@ -1380,7 +1438,7 @@ pub fn colado() -> Option<String> {
         r.map(|s| s.trim().to_string()).filter(|s| !s.is_empty() && s.len() < 2000)
     }
 }
-fn escolher(exe: bool) -> Option<String> {
+pub fn escolher(exe: bool) -> Option<String> {
     use windows::Win32::UI::Controls::Dialogs::*;
     let mut b = [0u16; 1024];
     let f: Vec<u16> = if exe { "Programas\0*.exe\0\0" } else { "Imagens e vídeos\0*.jpg;*.jpeg;*.png;*.bmp;*.webp;*.gif;*.mp4;*.webm;*.mkv;*.mov;*.m4v;*.wmv;*.avi\0Cenas (.pkg, .zip, project.json)\0*.pkg;*.zip;project.json\0\0" }.encode_utf16().collect();

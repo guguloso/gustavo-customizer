@@ -19,24 +19,25 @@ pub const TECLAS: &[Tecla] = &[
     ("sorte", "Um papel qualquer", "Sorteia entre os da lista", 3, 0x52),
     ("pausa", "Pausar ou continuar o papel", "Congela o papel de parede animado", 3, 0x50),
     ("mudo", "Som do papel de parede", "Só para papéis de parede com som", 3, 0x4d),
-    // captura (6 a 11)
+    // captura (6 a 12)
     ("print", "Print de uma área", "Escolhe um pedaço ou uma janela, com lápis e borrão", 0, 0x2c),
     ("print_tela", "Print da tela toda", "Copia e salva na hora", 2, 0x2c),
     ("print_janela", "Print da janela atual", "Só a janela da frente", 4, 0x2c),
     ("gravar", "Gravar a tela", "Aperte de novo para parar", 3, 0x47),
     ("gravar_area", "Gravar uma área", "Aperte de novo para parar", 7, 0x47),
     ("cor", "Conta-gotas", "Copia a cor de qualquer ponto da tela", 3, 0x43),
-    // terminal (12 a 14)
+    ("clipe", "Salvar um clipe", "Guarda os últimos segundos do jogo ou da tela", 0, 0x77),
+    // terminal (13 a 15)
     ("terminal", "Terminal suspenso", "Desce do topo da tela e some com a mesma tecla", 3, 0x54),
     ("terminal_novo", "Abrir o terminal", "", 0, 0),
     ("terminal_adm", "Terminal como administrador", "", 0, 0),
-    // janelas (15 a 19)
+    // janelas (16 a 20)
     ("topo", "Fixar janela por cima", "A janela da frente fica acima das outras", 3, 0x46),
     ("centro", "Centralizar a janela", "", 0, 0),
     ("esquerda", "Janela na metade esquerda", "", 0, 0),
     ("direita", "Janela na metade direita", "", 0, 0),
     ("vidro", "Deixar a janela transparente", "Aperte de novo para voltar", 0, 0),
-    // visual clean (20 a 26)
+    // o app (21 a 27)
     ("app", "Abrir o Gustavo Customizer", "", 3, 0x56),
     ("dock", "Mostrar ou esconder o dock", "", 0, 0),
     ("barra", "Mostrar ou esconder a barra", "", 0, 0),
@@ -44,7 +45,7 @@ pub const TECLAS: &[Tecla] = &[
     ("icones", "Ícones da área de trabalho", "Mostra ou esconde", 0, 0),
     ("modo", "Trocar entre claro e escuro", "Barra, dock, ilha e este app", 0, 0),
     ("tarefas", "Gerenciador de tarefas", "", 0, 0),
-    // sistema (27 a 33)
+    // sistema (28 a 34)
     ("tocar", "Tocar ou pausar a música", "", 0, 0),
     ("musica_prox", "Próxima música", "", 0, 0),
     ("musica_ant", "Música anterior", "", 0, 0),
@@ -53,7 +54,7 @@ pub const TECLAS: &[Tecla] = &[
     ("bloquear", "Bloquear o PC", "", 0, 0),
     ("apagar_tela", "Apagar o monitor", "Volta ao mexer o mouse", 0, 0),
 ];
-pub const GRUPOS: &[(&str, usize, usize)] = &[("Papel de parede", 0, 6), ("Print e gravação", 6, 12), ("Terminal", 12, 15), ("Janelas", 15, 20), ("Gustavo Customizer", 20, 27), ("Sistema", 27, 34)];
+pub const GRUPOS: &[(&str, usize, usize)] = &[("Papel de parede", 0, 6), ("Print, gravação e clipes", 6, 13), ("Terminal", 13, 16), ("Janelas", 16, 21), ("Gustavo Customizer", 21, 28), ("Sistema", 28, 35)];
 /// Atalhos criados pela pessoa: abrem um programa, pasta ou site.
 pub fn meus(c: &Value) -> Vec<Value> { c["meus_atalhos"].as_array().cloned().unwrap_or_default() }
 const MEUS: i32 = 200;
@@ -90,7 +91,7 @@ fn registrar(h: HWND, c: &Value) {
         let (m, v) = tecla(c, t.0);
         unsafe {
             let _ = UnregisterHotKey(Some(h), i as i32 + 1);
-            if v != 0 && c["atalhos"] != false && RegisterHotKey(Some(h), i as i32 + 1, HOT_KEY_MODIFIERS(m) | MOD_NOREPEAT, v).is_err() { falhas.push(t.0); }
+            if v != 0 && c["atalhos"] != false && (t.0 != "clipe" || c["gr_on"] == true) && RegisterHotKey(Some(h), i as i32 + 1, HOT_KEY_MODIFIERS(m) | MOD_NOREPEAT, v).is_err() { falhas.push(t.0); }
         }
     }
     let mut falhas: Vec<String> = falhas.iter().map(|s| s.to_string()).collect();
@@ -178,7 +179,7 @@ fn apertou(i: usize) {
         "pausa" => { let p = papel::estado()["pausado"] != true; papel::gravar("pausado", json!(p)); }
         "mudo" => { let c = regras::ler(); regras::por("mudo", json!(c["mudo"] == false)); }
         "print" => eu(&["--print", "area"]), "print_tela" => eu(&["--print", "tela"]), "print_janela" => eu(&["--print", "janela"]), "cor" => eu(&["--print", "cor"]),
-        "gravar" => eu(&["--gravar"]), "gravar_area" => eu(&["--gravar", "area"]), "app" => eu(&[]),
+        "gravar" => eu(&["--gravar"]), "gravar_area" => eu(&["--gravar", "area"]), "app" => eu(&[]), "clipe" => crate::clipador::clipar(),
         k => acoes::fazer(k),
     }
 }
@@ -196,6 +197,8 @@ impl Est {
                 return;
             }
             papel::ligar_motor();
+            if self.c["gr_on"] == true && !crate::clipador::rodando() { eu(&["--clipes"]); }
+            if self.volta == 60 && crate::clipador::falta_prova() { eu(&["--clipes", "prova"]); }
         }
         if !self.discord && self.volta % 20 == 4 && crate::sons::discord_aberto() { self.discord = true; regras::por("discord_visto", json!(true)); std::thread::spawn(|| { crate::sons::arrumar(); }); }
         let e = papel::estado();

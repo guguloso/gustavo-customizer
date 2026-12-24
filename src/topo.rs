@@ -20,9 +20,11 @@ pub fn vel(b: f64) -> String { if b >= 1048576.0 { format!("{:.1} MB/s", b / 104
 impl Topo {
     pub fn novo() -> Topo {
         let p = vec![Peca::n(Some(ic::JANELAS), "", 500, true), Peca::n(None, "Área de trabalho", 700, false), Peca::n(None, "", 500, false), // 0 inicio, 1 app, 2 titulo
-            Peca::n(Some(ic::REDE), "", 500, false), Peca::n(Some(ic::CPU_L), "", 500, false), Peca::n(Some(ic::RAM_L), "", 500, false), Peca::n(Some(ic::WIFI_B), "", 500, true), Peca::n(Some(ic::SOM), "", 500, true), Peca::n(Some(ic::LUPA_B), "", 500, true), Peca::n(Some(ic::CENTRAL), "", 500, true), Peca::n(None, " ", 600, true)]; // 3 rede .. 10 hora
+            Peca::n(Some(ic::REDE), "", 500, false), Peca::n(Some(ic::CPU_L), "", 500, false), Peca::n(Some(ic::RAM_L), "", 500, false), Peca::n(Some(ic::WIFI_B), "", 500, true), Peca::n(Some(ic::SOM), "", 500, true), Peca::n(Some(ic::LUPA_B), "", 500, true), Peca::n(Some(ic::CENTRAL), "", 500, true), Peca::n(None, " ", 600, true), Peca::n(Some(ic::SETA_CIMA), "", 500, true), Peca::n(None, "", 500, false)]; // 12 texto do script; 3 rede .. 10 hora, 11 setinha dos apps abertos
         Topo { f: Folha::nova("Barra", false), p, c0: None, c1: None, mix: 1.0, luz: -9999.0, ap: None, pri: true }
     }
+    /// Texto que o visual escreve na barra.
+    pub fn roteiro(&mut self, t: &str) { if t != self.p[12].t { self.p[12].por(t, false); self.f.suja = true; } }
     pub fn medir(&mut self) { for p in &mut self.p { p.medir = true; } }
     /// Troca a cor da barra aos poucos (`None` volta ao vidro neutro).
     pub fn tingir(&mut self, c: Option<u32>) { if c != self.c1 { self.c0 = self.c1; self.c1 = c; self.mix = 0.0; self.f.suja = true; } }
@@ -47,14 +49,14 @@ pub fn quadro(c: &mut Casca) -> bool {
     let v = mon::VOL.load(Relaxed);
     t.p[VOL].ico = Some(if v == 0 { ic::SOM_M } else if v < 40 { ic::SOM_B } else { ic::SOM });
     let g = |k: &str, d: bool| c.cfg.b(k, d);
-    for (i, on) in [(2, g("ver_titulo", true)), (3, g("ver_rede", false)), (4, g("ver_stats", false)), (5, g("ver_stats", false)), (6, g("ver_rede_botao", true)), (7, g("ver_som", true)), (8, g("ver_busca", true)), (9, g("ver_central", true)), (10, g("relogio_barra", false))] { t.p[i].vis = on; }
+    for (i, on) in [(2, g("ver_titulo", true)), (3, g("ver_rede", false)), (4, g("ver_stats", false)), (5, g("ver_stats", false)), (6, g("ver_rede_botao", true)), (7, g("ver_som", true)), (8, g("ver_busca", true)), (9, g("ver_central", true)), (10, g("relogio_barra", false)), (11, g("ver_bandeja", true) && !crate::bandeja::lista().is_empty()), (12, !t.p[12].t.is_empty())] { t.p[i].vis = on; }
     if t.p[3].vis { t.p[3].por(&vel(c.uso.desce), false); }
     if t.p[4].vis { t.p[4].por(&format!("{:.0}%", c.uso.cpu), false); t.p[5].por(&format!("{:.0}%", c.uso.ram), false); }
     let w = t.f.w as f32 / t.f.esc();
     let mut vivo = false;
     let sob = if t.f.mouse.0 >= 0.0 { t.sob(t.f.mouse.0) } else { None };
     for i in 0..t.p.len() {
-        let max = if i == 2 { (w / 2.0 - 330.0 - t.p[1].larg.alvo).max(60.0) } else { 9999.0 };
+        let max = if i == 12 { (w / 2.0 - 420.0).max(80.0) } else if i == 2 { (w / 2.0 - 330.0 - t.p[1].larg.alvo).max(60.0) } else { 9999.0 };
         let p = &mut t.p[i];
         if p.medir || p.max != max { p.medir = false; p.max = max; let mut n = 18.0 + if p.ico.is_some() { 16.0 } else { 0.0 } + if p.ico.is_some() && !p.t.is_empty() { 6.0 } else { 0.0 }; if !p.t.is_empty() { n += c.ui.larg(&p.t, 13.0, p.peso) + 1.0; } p.larg.alvo = n.min(max); if t.pri { p.larg.para(p.larg.alvo); } }
         p.m.alvo = (sob == Some(i)) as u8 as f32;
@@ -66,12 +68,13 @@ pub fn quadro(c: &mut Casca) -> bool {
     let mut x = 8.0;
     for i in 0..3 { if t.p[i].vis { t.p[i].x = x; x += t.p[i].larg.v + 2.0; } }
     let mut x = w - 8.0;
-    for i in (3..11).rev() { if t.p[i].vis { x -= t.p[i].larg.v; t.p[i].x = x; x -= 2.0; } }
+    for i in [10, 9, 8, 7, 6, 11, 5, 4, 3, 12] { if t.p[i].vis { x -= t.p[i].larg.v; t.p[i].x = x; x -= 2.0; } }
     let (fosco, forca) = (g("vidro", true), (20.0 + c.cfg.n("forca", 45) as f32 * 2.1).min(235.0) / 255.0);
+    let (bc, bc2, bo) = (crate::visual::hex(&c.cfg.s("barra_cor", "")), crate::visual::hex(&c.cfg.s("barra_cor2", "")), c.cfg.f("barra_opac", 0.9) as f32);
     let (p, c0, c1, mix, luz) = (&t.p, t.c0, t.c1, 1.0 - (1.0 - t.mix).powi(3), t.luz);
     t.f.pintar(&mut c.ui, dt, |u, w, h| {
-        u.ret(r(0.0, 0.0, w, h), 0.0, Cor(0x1c1c1f, if fosco { forca } else { 0.92 }));
-        if !claro() { for (c, f) in [(c0, 1.0 - mix), (c1, mix)] { if let (Some(c), true) = (c, f > 0.01) {
+        if let Some(x) = bc { u.ret(r(0.0, 0.0, w, h), 0.0, Cor(x, bo)); if let Some(y) = bc2 { let b = u.tinta((0.0, 0.0), (w, 0.0), &[(0.0, Cor(y, 0.0)), (1.0, Cor(y, bo))], 1.0); u.ret_com(r(0.0, 0.0, w, h), 0.0, b.as_ref()); } } else { u.ret(r(0.0, 0.0, w, h), 0.0, Cor(0x1c1c1f, if fosco { forca } else { 0.92 })); }
+        if !claro() && bc.is_none() { for (c, f) in [(c0, 1.0 - mix), (c1, mix)] { if let (Some(c), true) = (c, f > 0.01) {
             let l: Vec<(f32, Cor)> = [(0.3, 185.0), (0.62, 160.0), (0.36, 175.0), (0.62, 160.0), (0.3, 185.0)].iter().enumerate().map(|(k, (e, a))| (k as f32 / 4.0, Cor(mistura(c, 0, *e), a / 255.0 * f))).collect();
             let b = u.tinta((0.0, 0.0), (w, 0.0), &l, 1.0); u.ret_com(r(0.0, 0.0, w, h), 0.0, b.as_ref());
         } } }
@@ -82,7 +85,7 @@ pub fn quadro(c: &mut Casca) -> bool {
             if p.clica { u.escala(p.x + l / 2.0, h / 2.0, p.tq.f.v); }
             if p.m.v > 0.01 { let k = 0.72 + 0.28 * p.m.v; let (a, b) = (l * k.min(1.0), (ALT - 8.0) * k.min(1.06)); u.ret(r(p.x + (l - a) / 2.0, (ALT - b) / 2.0, a, b), b / 2.0, Cor(BR, 0.14 * p.m.v.min(1.0))); }
             let mut x = p.x + 9.0;
-            if let Some(i) = p.ico { u.ico(x + 8.0, ALT / 2.0, 16.0, i, Cor(BR, 1.0)); x += 22.0; }
+            if let Some(i) = p.ico { u.ico(x + 8.0, ALT / 2.0, if i == ic::SETA_CIMA { 13.0 } else { 16.0 }, i, Cor(BR, 1.0)); x += 22.0; }
             if !p.t.is_empty() { u.txt(r(x, 0.0, (p.x + p.larg.alvo - x - 6.0).max(0.0), ALT), &p.t, 13.0, p.peso, Cor(BR, 0.96 * p.op.v.clamp(0.0, 1.0)), Al::E); }
             if p.clica { u.escala(0.0, 0.0, 1.0); }
         }
@@ -101,7 +104,7 @@ pub fn entrada(c: &mut Casca, e: Ent, p: (f32, f32)) {
             if a.is_none() || a != i { return; }
             let (x, y) = (c.topo.f.x, c.topo.f.y + c.topo.f.a);
             match a.unwrap() {
-                0 => c.menu_principal(x + 8, y, false), 6 => { acoes::abrir("ms-availablenetworks:", ""); } 7 => { let x = c.topo.centro(7); c.abrir_painel(2, x); } 8 => c.buscar(), 9 => { let x = c.topo.centro(9); c.abrir_painel(1, x); }
+                0 => c.menu_principal(x + 8, y, false), 6 => { acoes::abrir("ms-availablenetworks:", ""); } 7 => { let x = c.topo.centro(7); c.abrir_painel(2, x); } 8 => c.buscar(), 9 => { let x = c.topo.centro(9); c.abrir_painel(1, x); } 11 => { let x = c.topo.centro(11); c.abrir_painel(3, x); }
                 10 => crate::win::teclas(&[VK_LWIN, VIRTUAL_KEY(0x41)]), _ => {}
             }
         }

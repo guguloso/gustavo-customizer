@@ -15,8 +15,8 @@ use windows::Win32::System::{Com::*, LibraryLoader::GetModuleHandleW};
 use windows::Win32::UI::{Controls::WM_MOUSELEAVE, HiDpi::*, Input::KeyboardAndMouse::*, WindowsAndMessaging::*};
 
 /// O que o player diz, com o relogio que corre entre um aviso e outro.
-struct Est { ancora: f64, parado: f64, tocando: bool, anuncio: bool, oculto: bool, off: f64, certo: bool, clipe: f64, dur: f64, ouvir: bool, desde: f64, nome: String, chegou: bool }
-static E: Mutex<Est> = Mutex::new(Est { ancora: 0.0, parado: 0.0, tocando: false, anuncio: false, oculto: false, off: 0.0, certo: false, clipe: 0.0, dur: 0.0, ouvir: false, desde: 0.0, nome: String::new(), chegou: false });
+struct Est { ancora: f64, parado: f64, tocando: bool, anuncio: bool, oculto: bool, off: f64, certo: bool, clipe: f64, dur: f64, ouvir: bool, desde: f64, nome: String, musica: String, solta: bool, chegou: bool }
+static E: Mutex<Est> = Mutex::new(Est { ancora: 0.0, parado: 0.0, tocando: false, anuncio: false, oculto: false, off: 0.0, certo: false, clipe: 0.0, dur: 0.0, ouvir: false, desde: 0.0, nome: String::new(), musica: String::new(), solta: false, chegou: false });
 static Q: Mutex<Quadro> = Mutex::new(Quadro { w: 0, h: 0, px: vec![] });
 /// Tamanho em que a janela quer receber o video.
 static TAM: Mutex<(usize, usize)> = Mutex::new((480, 270));
@@ -29,7 +29,9 @@ static VIVO: AtomicBool = AtomicBool::new(true);
 impl Est {
     fn musica(&self, t: f64) -> f64 { if self.anda() { self.ancora + t } else { self.parado } }
     fn anda(&self) -> bool { self.tocando && !self.anuncio }
-    fn video(&self) -> f64 { self.musica(som::agora()) + self.off }
+    /// Ponto do video agora. Sem casar com o som, ele da voltas em vez de parar no ultimo quadro.
+    fn video(&self) -> f64 { let v = self.musica(som::agora()) + self.off; if self.solta && !self.certo && self.clipe > 1.0 { v.max(0.0).rem_euclid(self.clipe) } else { v } }
+    fn chave(&self, k: &str) -> String { format!("{k} {}|{}", self.nome, self.musica) }
     fn receber(&mut self, v: &Value) {
         let t = som::agora();
         let f = |k: &str| v.get(k).and_then(|x| x.as_f64()).unwrap_or(0.0);
@@ -40,6 +42,13 @@ impl Est {
         if !an && dur > 0.0 && (dur - self.dur).abs() > 0.5 {
             self.dur = dur;
             if !self.certo { let p = self.clipe - dur - 1.0; self.off = if (0.0..20.0).contains(&p) { p } else { 0.0 }; } // palpite ate escutar
+        }
+        let q = v.get("musica").and_then(|x| x.as_str()).unwrap_or("");
+        if !self.chegou { // o que ja se sabe deste video com esta musica
+            self.musica = q.into();
+            let m = memoria();
+            if let Some(o) = m.get(self.chave("off")).and_then(|v| v.as_f64()) { self.off = o; self.certo = true; }
+            if m.get(self.chave("sem")) == Some(&json!(true)) { self.solta = true; }
         }
         self.oculto = b("oculto");
         self.tocando = b("tocando");
@@ -94,7 +103,7 @@ fn projetar(p: PathBuf) {
     let (mut ts, mut ult): (f64, Option<IMFSample>) = (-9.0, None);
     let mut fim = false;
     while VIVO.load(Relaxed) {
-        let (v, anda, some, ok) = { let e = E.lock().unwrap(); (e.video().clamp(0.0, l.dur), e.anda(), e.oculto, e.chegou) };
+        let (v, anda, some, ok) = { let e = E.lock().unwrap(); (e.video().clamp(0.0, l.dur), e.anda(), e.oculto, e.chegou && (e.certo || e.solta)) }; // so aparece quando sabe o ponto
         if !ok || some || COBERTO.load(Relaxed) { std::thread::sleep(Duration::from_millis(60)); continue; }
         if REFAZ.swap(false, Relaxed) { if let Some(s) = &ult { entregar(&l, s); } }
         if v < ts - 0.12 || v > ts + if fim { 1e9 } else { 1.5 } { // pulou: vai direto ao ponto
@@ -109,6 +118,7 @@ fn projetar(p: PathBuf) {
         }
         if !anda || fim || v < ts + 0.02 { std::thread::sleep(Duration::from_millis(if anda && !fim { 6 } else { 40 })); continue; }
         match l.proximo() {
+            None if ts < l.dur - 1.0 => { std::thread::sleep(Duration::from_millis(150)); ts = -9.0; } // leitura falhou no meio: volta ao ponto
             None => fim = true,
             Some((t, s)) => {
                 ts = t;
@@ -121,33 +131,46 @@ fn projetar(p: PathBuf) {
     }
 }
 
-/// Acerta o ponto pelo som, toda vez que a musica comeca, volta ou pula.
+/// Acerta o ponto pelo som, toda vez que a musica comeca, volta ou pula. Olha cedo (2,6 s) e insiste com trechos maiores.
 fn acertar(p: PathBuf) {
-    let Ok(b) = std::fs::read(p.with_extension("som")) else { return };
-    let c = som::abrir(&b);
-    let mut tent = 0;
+    unsafe { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); }
+    let Some(c) = som::do_video(&p) else { diz("sem som para comparar"); crate::papel::anotar("clipe sem som para comparar"); return soltar() };
     while VIVO.load(Relaxed) {
-        std::thread::sleep(Duration::from_millis(120));
-        let vez = { let mut e = E.lock().unwrap(); if e.ouvir && e.anda() { e.ouvir = false; tent = 0; true } else { tent > 0 && tent < 5 && e.anda() } };
-        if !vez { continue; }
-        let r = som::escutar(if tent == 0 { 5.0 } else { 9.0 }, &|| VIVO.load(Relaxed) && { let e = E.lock().unwrap(); e.anda() && !e.ouvir });
-        let Ok((s, t0)) = r else { return };
-        let mut e = E.lock().unwrap();
-        if !e.anda() || e.ouvir || t0 < e.desde { continue; }
-        drop(e);
-        let m = som::casar(&c, &som::impressao(&s), 0.0, c.len() as f32 / som::FPS);
-        e = E.lock().unwrap();
-        match m {
-            Some((t, n, f)) if n > 0.5 && f > 0.08 && e.anda() && !e.ouvir => {
+        std::thread::sleep(Duration::from_millis(80));
+        { let mut e = E.lock().unwrap(); if !(e.ouvir && e.anda()) { continue; } e.ouvir = false; }
+        let (achou, inteiro) = (std::cell::Cell::new(false), std::cell::Cell::new(false));
+        let r = som::escutar(&[2.6, 4.0, 6.0, 9.0, 13.0, 18.0, 25.0], &|| VIVO.load(Relaxed) && { let e = E.lock().unwrap(); e.anda() && !e.ouvir }, &mut |s, t0| {
+            { let mut e = E.lock().unwrap(); if t0 < e.desde - 0.02 { e.ouvir = true; return true; } } // ainda e som de antes do pulo: ouve de novo
+            let seg = s.len() as f32 / 8000.0;
+            let m = som::casar(&c, &som::impressao(s), 0.0, c.len() as f32 / som::FPS);
+            let mut e = E.lock().unwrap();
+            if !e.anda() || e.ouvir { return true; }
+            let (sem, fol) = if seg < 5.0 { (0.66, 0.08) } else if seg < 12.0 { (0.5, 0.08) } else { (0.42, 0.06) };
+            if let Some((t, n, f)) = m {
                 let novo = t as f64 - e.musica(t0);
-                diz(&format!("som casou {n:.2} ajuste {novo:.2}s"));
-                if (-15.0..60.0).contains(&novo) { e.off = novo; e.certo = true; let k = format!("off {}", e.nome); drop(e); lembrar(&k, json!(novo)); }
-                tent = 0;
+                // ja sabia o ponto e o novo e bem diferente: so com muita certeza
+                let forte = !e.certo || (novo - e.off).abs() < 0.6 || n > 0.75 && f > 0.15;
+                if n > sem && f > fol && forte && (-90.0..240.0).contains(&novo) {
+                    diz(&format!("som casou {n:.2} em {seg:.0}s, ajuste {novo:.2}s"));
+                    if (novo - e.off).abs() > 0.05 || !e.certo { crate::papel::anotar(&format!("clipe {}: som casou em {seg:.1} s ({n:.2}, folga {f:.2}), ajuste {novo:.2} s", e.nome)); }
+                    (e.off, e.certo, e.solta) = (novo, true, false);
+                    let k = e.chave("off");
+                    drop(e);
+                    lembrar(&k, json!(novo));
+                    achou.set(true);
+                    return true;
+                }
             }
-            _ => tent += 1, // outro som por cima: tenta de novo, com um trecho maior
-        }
+            if seg > 5.5 && !e.certo { e.solta = true; } // nao espera mais para mostrar; continua ouvindo
+            inteiro.set(seg > 24.0);
+            false
+        });
+        if r.is_err() { soltar(); std::thread::sleep(Duration::from_secs(2)); }
+        if !achou.get() && inteiro.get() { let e = E.lock().unwrap(); if e.anda() && !e.ouvir && !e.certo { let k = e.chave("sem"); crate::papel::anotar(&format!("clipe {}: o som nao e o desta musica ({})", e.nome, e.musica)); drop(e); soltar(); lembrar(&k, json!(true)); } }
     }
 }
+/// O video nao e desta musica (ou nao da para ouvir): mostra assim mesmo, em volta continua.
+fn soltar() { let mut e = E.lock().unwrap(); if !e.certo { e.solta = true; } }
 
 /// Imagem na memoria em que da para desenhar e tambem mexer ponto a ponto.
 pub struct Imagem { pub dc: HDC, bm: HBITMAP, pub px: *mut u8, pub w: i32, pub h: i32 }
@@ -185,7 +208,7 @@ pub fn abrir(arq: String, papel: bool) {
     let p = PathBuf::from(&arq);
     let nome = p.file_stem().unwrap_or_default().to_string_lossy().to_string();
     let m = memoria();
-    { let mut e = E.lock().unwrap(); e.nome = nome.clone(); if let Some(o) = m.get(format!("off {nome}")).and_then(|v| v.as_f64()) { e.off = o; e.certo = true; } }
+    E.lock().unwrap().nome = nome.clone();
     unsafe {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
@@ -194,10 +217,12 @@ pub fn abrir(arq: String, papel: bool) {
         // atras dos icones, no lugar do papel de parede, ou numa janelinha por cima
         let pai = if papel { crate::papel::atras_dos_icones() } else { None };
         let papel = pai.is_some();
+        crate::camada::MODO.store(papel, Relaxed);
         let (tw, th) = (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
-        let h = if papel { let mut c = [POINT::default()]; MapWindowPoints(None, pai, &mut c); CreateWindowExW(WS_EX_NOACTIVATE, w!("VisualCleanClipe"), w!(""), WS_CHILD, c[0].x, c[0].y, tw, th, pai, None, Some(inst.into()), None) }
+        let h = if papel { let mut c = [POINT::default()]; MapWindowPoints(None, pai, &mut c); CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_LAYERED, w!("VisualCleanClipe"), w!(""), WS_CHILD, c[0].x, c[0].y, tw, th, pai, None, Some(inst.into()), None) }
             else { CreateWindowExW(WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, w!("VisualCleanClipe"), w!("Videoclipe"), WS_POPUP, 0, 0, 480, 270, None, None, Some(inst.into()), None) };
         let Ok(h) = h else { diz("erro janela"); return };
+        crate::camada::preparar(h);
         let Ok(ui) = Ui::novo() else { diz("erro desenho"); return };
         let mut a = RECT::default();
         let _ = SystemParametersInfoW(SPI_GETWORKAREA, 0, Some(&mut a as *mut _ as *mut _), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0));
@@ -212,13 +237,15 @@ pub fn abrir(arq: String, papel: bool) {
         let q = p.clone();
         std::thread::spawn(move || projetar(p));
         std::thread::spawn(move || acertar(q));
-        std::thread::spawn(|| {
+        std::thread::spawn(move || {
             for l in std::io::stdin().lock().lines() {
                 let Ok(l) = l else { break };
                 let Ok(v) = serde_json::from_str::<Value>(&l) else { continue };
+                if v.get("troca").is_some() && papel { return crate::camada::sair(true); }
                 if v.get("fim").is_some() { break; }
                 E.lock().unwrap().receber(&v);
             }
+            if papel { return crate::camada::sair(false); }
             sair(); // a barra fechou ou mudou de musica
         });
         SetTimer(Some(h), 1, if papel { 300 } else { 16 }, None);
@@ -254,10 +281,10 @@ impl Jan {
             if !ok || some || q.w as i32 != self.w || q.h as i32 != self.h { return; }
             unsafe {
                 let b = BITMAPINFO { bmiHeader: BITMAPINFOHEADER { biSize: size_of::<BITMAPINFOHEADER>() as u32, biWidth: self.w, biHeight: -self.h, biPlanes: 1, biBitCount: 32, ..Default::default() }, ..Default::default() };
-                if !self.vis { self.vis = true; let _ = SetWindowPos(h, Some(HWND_TOP), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW); }
                 let dc = GetDC(Some(h));
                 SetDIBitsToDevice(dc, 0, 0, self.w as u32, self.h as u32, 0, 0, 0, self.h as u32, q.px.as_ptr() as *const _, &b, DIB_RGB_COLORS);
                 ReleaseDC(Some(h), dc);
+                if !self.vis { self.vis = true; crate::camada::mostrar(h, HWND::default()); }
             }
             return;
         }
@@ -347,7 +374,7 @@ extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
         let Some(j) = j() else { return DefWindowProcW(h, m, wp, lp) };
         match m {
             WM_APP => { j.pintar(h); return LRESULT(0); }
-            WM_TIMER if j.papel => { if j.vis && GetWindow(h, GW_HWNDPREV).is_ok_and(|p| !p.is_invalid()) { let _ = SetWindowPos(h, Some(HWND_TOP), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); } let q = j.tela(h); COBERTO.store(crate::papel::coberto(&q), Relaxed); if j.w != q.right - q.left || j.h != q.bottom - q.top { j.vis = false; j.medir(q.right - q.left, q.bottom - q.top); let _ = SetWindowPos(h, None, 0, 0, j.w, j.h, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE); } }
+            WM_TIMER if j.papel => { let q = j.tela(h); COBERTO.store(crate::papel::coberto(&q), Relaxed); if j.w != q.right - q.left || j.h != q.bottom - q.top { j.vis = false; j.medir(q.right - q.left, q.bottom - q.top); let _ = SetWindowPos(h, None, 0, 0, j.w, j.h, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE); } }
             WM_TIMER => {
                 if j.cheia && GetAsyncKeyState(VK_ESCAPE.0 as i32) < 0 { j.encher(h); }
                 let (anda, some, an) = { let e = E.lock().unwrap(); (e.anda(), e.oculto, e.anuncio) };
@@ -374,7 +401,7 @@ extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             }
             WM_MOUSEWHEEL => {
                 let s = ((wp.0 >> 16) as i16).signum() as i32;
-                if wp.0 & 8 != 0 { let mut e = E.lock().unwrap(); e.off += s as f64 * 0.05; let (o, n) = (e.off, format!("off {}", e.nome)); e.certo = true; drop(e); lembrar(&n, json!(o)); j.msg = Some((format!("Ajuste {o:+.2} s").replace('.', ","), som::agora() + 1.2)); } // Ctrl + roda: acerto fino
+                if wp.0 & 8 != 0 { let mut e = E.lock().unwrap(); e.off += s as f64 * 0.05; let (o, n) = (e.off, e.chave("off")); e.certo = true; drop(e); lembrar(&n, json!(o)); j.msg = Some((format!("Ajuste {o:+.2} s").replace('.', ","), som::agora() + 1.2)); } // Ctrl + roda: acerto fino
                 else if !j.cheia { let k = TAMS.iter().position(|t| *t == j.w).unwrap_or(1) as i32; let n = TAMS[(k + s).clamp(0, 3) as usize]; if n != j.w { let d = n - j.w; let t = j.tela(h); if j.x + j.w / 2 > (t.left + t.right) / 2 { j.x -= d; } if j.y + j.h / 2 > (t.top + t.bottom) / 2 { j.y -= d * 9 / 16; } j.medir(n, n * 9 / 16); lembrar("w", json!(n)); lembrar("x", json!(j.x)); lembrar("y", json!(j.y)); } }
                 j.pintar(h);
             }

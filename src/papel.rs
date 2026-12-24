@@ -17,8 +17,22 @@ pub enum Tipo { Video, Imagem, Cena, Pagina }
 pub struct Papel { pub nome: String, pub arq: PathBuf, pub previa: PathBuf, pub tipo: Tipo, pub we: bool, pub id: String }
 
 fn json_de(p: &Path) -> Option<Value> { let s = std::fs::read(p).ok()?; serde_json::from_str(String::from_utf8_lossy(&s).trim_start_matches('\u{feff}')).ok() }
-pub fn estado() -> Value { json_de(&dados().join("papel.json")).filter(|v| v.is_object()).unwrap_or(json!({})) }
-pub fn gravar(k: &str, v: Value) { let mut e = estado(); e[k] = v; let (t, a) = (dados().join("papel.novo"), dados().join("papel.json")); if std::fs::write(&t, e.to_string()).is_ok() { let _ = std::fs::rename(t, a); } }
+static MEU: std::sync::Mutex<Value> = std::sync::Mutex::new(Value::Null); // na camada da musica o estado fica so aqui
+pub fn estado() -> Value { if crate::camada::modo() { return MEU.lock().unwrap().clone(); } json_de(&dados().join("papel.json")).filter(|v| v.is_object()).unwrap_or(json!({})) }
+pub fn gravar(k: &str, v: Value) { gravar_tudo(&[(k, v)]); }
+/// Grava varias coisas de uma vez: quem le nunca pega o tipo novo com o arquivo antigo. A trava vale entre os processos.
+pub fn gravar_tudo(l: &[(&str, Value)]) {
+    if crate::camada::modo() { let mut m = MEU.lock().unwrap(); for (k, v) in l { m[*k] = v.clone(); } return; }
+    unsafe {
+        let t = CreateMutexW(None, false, w!("VisualClean_papel_json")).ok();
+        if let Some(t) = t { let _ = WaitForSingleObject(t, 1500); }
+        let mut e = estado();
+        for (k, v) in l { e[*k] = v.clone(); }
+        let (n, a) = (dados().join(format!("papel.{}", std::process::id())), dados().join("papel.json"));
+        if std::fs::write(&n, e.to_string()).is_ok() { for _ in 0..10 { if std::fs::rename(&n, &a).is_ok() { break; } std::thread::sleep(std::time::Duration::from_millis(15)); } let _ = std::fs::remove_file(&n); }
+        if let Some(t) = t { let _ = ReleaseMutex(t); let _ = CloseHandle(t); }
+    }
+}
 pub fn atual() -> String { estado().get("arq").and_then(|v| v.as_str()).unwrap_or("").to_string() }
 
 pub fn pasta() -> PathBuf {
@@ -53,6 +67,21 @@ pub fn projeto(d: &Path) -> Option<Papel> {
     Some(Papel { nome: if t("title").is_empty() { id.clone() } else { t("title") }, arq: if tipo == Tipo::Video { arq } else { d.join("project.json") }, previa, tipo, we: true, id })
 }
 
+pub const LIVRE: &str = ":livre";
+/// "Livre": sem papel nosso, so o fundo do Windows.
+pub fn papel_livre() -> Papel { Papel { nome: "Livre".into(), arq: PathBuf::new(), previa: estado()["original"].as_str().map(PathBuf::from).filter(|p| p.is_file()).unwrap_or_default(), tipo: Tipo::Imagem, we: false, id: LIVRE.into() } }
+/// O que apagar do PC: o arquivo ou a pasta da cena. So o que esta na nossa pasta; os da Steam ficam com a Steam.
+pub fn apagavel(p: &Papel) -> Option<PathBuf> {
+    if p.id == LIVRE || !p.arq.starts_with(pasta()) { return None; }
+    let c = pasta().join("cenas");
+    Some(p.arq.strip_prefix(&c).ok().and_then(|x| x.components().next()).map_or_else(|| p.arq.clone(), |d| c.join(d)))
+}
+/// Apaga um papel (vai para a Lixeira). Se estiver em uso, volta o fundo do Windows antes.
+pub fn tirar(p: &Papel) -> Result<(), String> {
+    let Some(a) = apagavel(p) else { return Err("este é da Steam".into()) };
+    if p.arq.to_string_lossy() == atual() { aplicar(&papel_livre())?; }
+    crate::acoes::insistir(|| if crate::acoes::para_lixeira(&a) { Ok(()) } else { Err(std::io::Error::other("o arquivo está em uso")) }).map_err(|e| e.to_string())
+}
 pub fn acervo() -> Vec<Papel> {
     let mut out = vec![];
     for e in std::fs::read_dir(pasta()).into_iter().flatten().flatten() {
@@ -95,7 +124,8 @@ fn bmp(d: &Path, w: usize, h: usize, px: &[u8]) -> Result<(), String> {
     std::fs::write(d, o).map_err(|e| e.to_string())
 }
 /// WebP e GIF viram BMP: o papel de parede do Windows nao abre todos.
-fn converter(o: &Path, d: &Path) -> windows::core::Result<()> {
+fn converter(o: &Path, d: &Path) -> windows::core::Result<()> { let (w, h, b) = pontos(o)?; bmp(d, w, h, &b).map_err(|_| windows::core::Error::from(E_FAIL)) }
+fn pontos(o: &Path) -> windows::core::Result<(usize, usize, Vec<u8>)> {
     unsafe {
         let f: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?;
         let q = f.CreateDecoderFromFilename(&HSTRING::from(o.as_os_str()), None, GENERIC_READ, WICDecodeMetadataCacheOnDemand)?.GetFrame(0)?;
@@ -105,16 +135,17 @@ fn converter(o: &Path, d: &Path) -> windows::core::Result<()> {
         c.GetSize(&mut w, &mut h)?;
         let mut b = vec![0u8; w as usize * h as usize * 4];
         c.CopyPixels(std::ptr::null(), w * 4, &mut b)?;
-        bmp(d, w as usize, h as usize, &b).map_err(|_| windows::core::Error::from(E_FAIL))
+        Ok((w as usize, h as usize, b))
     }
 }
 
 // aplicar ---------------------------------------------------------
 fn por_no_windows(p: &Path) -> Result<(), String> {
+    if crate::camada::modo() { return Ok(()); }
     let _ = reg::por(reg::Raiz::U, r"Control Panel\Desktop", "WallpaperStyle", Some(&reg::Val::Sz("10".into())));
     let _ = reg::por(reg::Raiz::U, r"Control Panel\Desktop", "TileWallpaper", Some(&reg::Val::Sz("0".into())));
     let mut s: Vec<u16> = p.to_string_lossy().encode_utf16().chain([0]).collect();
-    unsafe { SystemParametersInfoW(SPI_SETDESKWALLPAPER, 0, Some(s.as_mut_ptr() as *mut _), SPIF_UPDATEINIFILE | SPIF_SENDCHANGE) }.map_err(|_| "o Windows recusou a imagem".to_string())
+    unsafe { SystemParametersInfoW(SPI_SETDESKWALLPAPER, 0, Some(s.as_mut_ptr() as *mut _), SPIF_UPDATEINIFILE) }.map_err(|_| "o Windows recusou a imagem".to_string())
 }
 /// Comando simples para o Wallpaper Engine: play, pause, stop, mute, unmute.
 pub fn mandar(c: &str) { if aberto("wallpaper64") || aberto("wallpaper32") { deles(&["-control", c]); } }
@@ -124,34 +155,25 @@ pub fn deles(a: &[&str]) -> bool { motor_deles().is_some_and(|e| std::process::C
 pub fn aberto(nome: &str) -> bool { crate::memoria::processos().iter().any(|p| p.1.eq_ignore_ascii_case(nome)) }
 
 pub fn aplicar(p: &Papel) -> Result<(), String> {
+    if p.id == LIVRE { if aberto("wallpaper64") || aberto("wallpaper32") { deles(&["-control", "closeWallpaper"]); } gravar("fica_we", json!(false)); return original(); }
     let e = estado();
     if e.get("original").is_none() { gravar("original", json!(reg::sz(reg::Raiz::U, r"Control Panel\Desktop", "WallPaper").unwrap_or_default())); }
-    if p.tipo == Tipo::Cena && p.arq.parent().is_some_and(crate::cena::serve) {
-        if aberto("wallpaper64") || aberto("wallpaper32") { deles(&["-control", "closeWallpaper"]); }
-        gravar("tipo", json!("cena"));
-    } else if matches!(p.tipo, Tipo::Cena | Tipo::Pagina) {
+    let cena = p.tipo == Tipo::Cena && p.arq.parent().is_some_and(crate::cena::serve);
+    let tipo = if cena { "cena" } else if matches!(p.tipo, Tipo::Cena | Tipo::Pagina) {
         if !deles(&["-control", "openWallpaper", "-file", &p.arq.to_string_lossy()]) { return Err("páginas web e cenas 3D ainda precisam do Wallpaper Engine instalado".into()); }
-        gravar("tipo", json!("we"));
+        "we"
     } else {
         if !p.arq.is_file() { return Err("o arquivo não está mais lá".into()); }
         if p.tipo == Tipo::Imagem {
             let a = if matches!(ext(&p.arq).as_str(), "jpg" | "jpeg" | "png" | "bmp") { p.arq.clone() } else { let d = dados().join("papel-imagem.bmp"); converter(&p.arq, &d).map_err(|_| "não consegui abrir essa imagem".to_string())?; d };
             por_no_windows(&a)?;
-            gravar("tipo", json!("imagem"));
-        } else {
-            let (w, h) = unsafe { (GetSystemMetrics(SM_CXSCREEN) as usize, GetSystemMetrics(SM_CYSCREEN) as usize) };
-            let d = dados().join("papel-parado.bmp"); // aparece antes do video abrir e se o motor fechar
-            parado(&p.arq, &d, w, h)?;
-            por_no_windows(&d)?;
-            gravar("tipo", json!("video"));
-        }
-        if aberto("wallpaper64") || aberto("wallpaper32") { deles(&["-control", "closeWallpaper"]); }
-    }
-    gravar("fica_we", json!(false));
-    gravar("pausado", json!(false));
-    gravar("nome", json!(p.nome));
-    gravar("arq", json!(p.arq.to_string_lossy()));
+            "imagem"
+        } else { "video" } // a imagem parada quem faz e o motor, depois que o video ja apareceu
+    };
+    gravar_tudo(&[("tipo", json!(tipo)), ("arq", json!(p.arq.to_string_lossy())), ("nome", json!(p.nome)), ("fica_we", json!(false)), ("pausado", json!(false)), ("simples", json!(false))]);
     ligar_motor();
+    if tipo != "we" && (aberto("wallpaper64") || aberto("wallpaper32")) { deles(&["-control", "closeWallpaper"]); }
+    if camada().is_some_and(crate::camada::cobre) { let _ = std::fs::write(dados().join("recado.txt"), "Papel trocado. Aparece quando a música acabar"); }
     Ok(())
 }
 pub fn ligar_motor() {
@@ -161,8 +183,7 @@ pub fn ligar_motor() {
 }
 pub fn original() -> Result<(), String> {
     let o = estado().get("original").and_then(|v| v.as_str()).unwrap_or("").to_string();
-    gravar("tipo", json!("original"));
-    gravar("arq", json!(""));
+    gravar_tudo(&[("tipo", json!("original")), ("arq", json!(""))]);
     por_no_windows(Path::new(&o))
 }
 fn copiar_pasta(de: &Path, para: &Path) -> std::io::Result<()> {
@@ -254,7 +275,7 @@ fn pegar(url: &str, ate: usize, andou: &dyn Fn(usize, usize)) -> Result<Resp, St
 /// Conversa por HTTPS com o que ja vem no Windows. `ate` limita o tamanho em bytes.
 pub fn pedir(metodo: &str, url: &str, cab: &str, manda: &[u8], ate: usize, andou: &dyn Fn(usize, usize)) -> Result<Resp, String> {
     #[cfg(feature = "teste")]
-    if let Ok(d) = std::env::var("GC_REDE") { std::thread::sleep(std::time::Duration::from_millis(60)); let c = url[8..].split(['/', '?']).next().unwrap_or("").to_string(); let _ = (metodo, cab, manda); let mut q = Path::new(&d).join(&c); if q.is_dir() { q = q.join(url.rsplit('/').next().unwrap_or("")); } return std::fs::read(q).map(|b| Resp { tipo: String::new(), corpo: b }).map_err(|_| "sem conexão com esse site".into()); }
+    if let Ok(d) = std::env::var("GC_REDE") { std::thread::sleep(std::time::Duration::from_millis(60)); let c = url[8..].split(['/', '?']).next().unwrap_or("").to_string(); let _ = (metodo, cab, manda); let mut q = Path::new(&d).join(&c); if q.is_dir() { q = q.join(url.split('?').next().unwrap_or("").rsplit('/').next().unwrap_or("")); } return std::fs::read(q).map(|b| Resp { tipo: String::new(), corpo: b }).map_err(|_| "sem conexão com esse site".into()); }
     use windows::Win32::Networking::WinHttp::*;
     let sem = |_: windows::core::Error| "sem conexão com esse site".to_string();
     let r = url.strip_prefix("https://").ok_or("só abro links https")?;
@@ -362,6 +383,7 @@ pub fn esperar_steam(i: &str) -> Option<Papel> {
 /// A camada que fica entre o papel de parede e os icones.
 pub fn atras_dos_icones() -> Option<HWND> {
     unsafe {
+        if let Some(h) = camada() { if crate::regras::classe(h) == "WorkerW" { return Some(h); } } // ja existe: pedir de novo pode desmontar o que esta nela
         if let Ok(pm) = FindWindowW(w!("Progman"), None) { let _ = SendMessageTimeoutW(pm, 0x052C, WPARAM(0xD), LPARAM(1), SMTO_NORMAL, 1000, None); }
         camada()
     }
@@ -369,7 +391,7 @@ pub fn atras_dos_icones() -> Option<HWND> {
 /// A mesma camada, sem pedir para o Windows criar.
 pub fn camada() -> Option<HWND> {
     unsafe {
-        if std::env::args().any(|a| a == "--teste-mesa") { return Some(GetDesktopWindow()); }
+        if std::env::args().any(|a| a == "--teste-mesa") || cfg!(feature = "teste") && std::env::var("GC_MESA").is_ok() { return Some(GetDesktopWindow()); }
         let pm = FindWindowW(w!("Progman"), None).ok()?;
         extern "system" fn cb(h: HWND, l: LPARAM) -> BOOL { unsafe { if FindWindowExW(Some(h), None, w!("SHELLDLL_DefView"), None).is_ok_and(|d| !d.is_invalid()) { if let Ok(n) = FindWindowExW(None, Some(h), w!("WorkerW"), None) { *(l.0 as *mut HWND) = n; } } } TRUE }
         let mut o = HWND::default();
@@ -381,9 +403,10 @@ pub fn camada() -> Option<HWND> {
 
 static AVISO: AtomicU32 = AtomicU32::new(0); // 1 pronto, 2 acabou, 3 erro
 #[implement(IMFPMediaPlayerCallback)]
-struct Ouvinte;
+struct Ouvinte { vez: u32 }
 impl IMFPMediaPlayerCallback_Impl for Ouvinte_Impl {
     fn OnMediaPlayerEvent(&self, e: *const MFP_EVENT_HEADER) {
+        if self.vez != VEZ.load(Relaxed) { return; } // aviso do video que esta saindo
         let e = unsafe { &*e };
         if e.hrEvent.is_err() { anotar(&format!("tocador: {:?} no aviso {}", e.hrEvent, e.eEventType.0)); AVISO.store(3, Relaxed); } else if e.eEventType == MFP_EVENT_TYPE_PLAYBACK_ENDED { AVISO.store(2, Relaxed); } else if e.eEventType == MFP_EVENT_TYPE_MEDIAITEM_SET { AVISO.store(1, Relaxed); }
     }
@@ -411,7 +434,7 @@ pub fn coberto(q: &RECT) -> bool {
         let mut b = [0u16; 64];
         let n = GetClassNameW(f, &mut b) as usize;
         let c = String::from_utf16_lossy(&b[..n]);
-        if ["Progman", "WorkerW", "Shell_TrayWnd", "VisualCleanSeletor"].contains(&c.as_str()) { return false; }
+        if ["Progman", "WorkerW", "Shell_TrayWnd", "VisualCleanSeletor", "VisualCleanCena", "VisualCleanPapel", "VisualCleanClipe", "VisualCleanFoto"].contains(&c.as_str()) { return false; }
         let mut r = RECT::default();
         let _ = GetWindowRect(f, &mut r);
         let m = (r.left.max(q.left), r.top.max(q.top), r.right.min(q.right), r.bottom.min(q.bottom));
@@ -422,12 +445,84 @@ pub fn coberto(q: &RECT) -> bool {
 
 /// O motor de papel de parede: troca entre video e cena sem fechar.
 pub fn motor() {
+    let a: Vec<String> = std::env::args().collect();
+    if let Some(i) = a.iter().position(|x| x == "musica") { return motor_musica(a.get(i + 1).map_or("", |s| s), a.get(i + 2).map_or("", |s| s)); }
     unsafe {
         let _m = CreateMutexW(None, false, w!("VisualClean_papel"));
         if GetLastError() == ERROR_ALREADY_EXISTS { return; }
         let _ = windows::Win32::UI::HiDpi::SetProcessDpiAwarenessContext(windows::Win32::UI::HiDpi::DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
         loop { if match estado()["tipo"].as_str() { Some("video") => motor_video(), Some("cena") => crate::palco::rodar(), _ => true } { break; } }
+        limpar_velhas();
+    }
+}
+/// O papel de uma musica, numa camada que entra e sai devagar por cima do papel de parede.
+fn motor_musica(tipo: &str, arq: &str) {
+    crate::camada::MODO.store(true, Relaxed);
+    *MEU.lock().unwrap() = json!({"tipo": tipo, "arq": arq, "pausado": false, "simples": false});
+    unsafe {
+        let _ = windows::Win32::UI::HiDpi::SetProcessDpiAwarenessContext(windows::Win32::UI::HiDpi::DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+    }
+    crate::camada::ouvir();
+    anotar(&format!("papel da musica: {arq}"));
+    let nova = loop { match estado()["tipo"].as_str() { Some("video") => if motor_video() { break true; }, Some("cena") => if crate::palco::rodar() { break true; }, Some("imagem") => if let Err(e) = foto_na_camada(Path::new(arq)) { anotar(&format!("foto da musica: {}", e.message())); gravar("tipo", json!("erro")); }, _ => break false } };
+    if !nova { println!("erro papel"); } // com versao nova a barra tambem reinicia e abre de novo
+}
+struct Fotos { l: i32, a: i32, px: Vec<u8> }
+static mut FOTO: Option<Fotos> = None;
+#[allow(static_mut_refs)]
+extern "system" fn proc_foto(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    unsafe { match m {
+        WM_ERASEBKGND => LRESULT(1),
+        WM_PAINT => {
+            let mut p = PAINTSTRUCT::default();
+            let dc = BeginPaint(h, &mut p);
+            if let Some(f) = &FOTO {
+                let mut c = RECT::default();
+                let _ = GetClientRect(h, &mut c);
+                let (w, a, modo) = (c.right, c.bottom, regras::s(&regras::ler(), "encaixe"));
+                let (ex, ey) = (w as f32 / f.l as f32, a as f32 / f.a as f32);
+                let e = if modo == "caber" { ex.min(ey) } else { ex.max(ey) };
+                let (dw, dh) = if modo == "esticar" { (w, a) } else { ((f.l as f32 * e).round() as i32, (f.a as f32 * e).round() as i32) };
+                if dw < w || dh < a { FillRect(dc, &c, HBRUSH(GetStockObject(BLACK_BRUSH).0)); }
+                SetStretchBltMode(dc, HALFTONE);
+                let b = BITMAPINFO { bmiHeader: BITMAPINFOHEADER { biSize: size_of::<BITMAPINFOHEADER>() as u32, biWidth: f.l, biHeight: -f.a, biPlanes: 1, biBitCount: 32, ..Default::default() }, ..Default::default() };
+                StretchDIBits(dc, (w - dw) / 2, (a - dh) / 2, dw, dh, 0, 0, f.l, f.a, Some(f.px.as_ptr() as *const _), &b, DIB_RGB_COLORS, SRCCOPY);
+            }
+            let _ = EndPaint(h, &p);
+            LRESULT(0)
+        }
+        _ => DefWindowProcW(h, m, wp, lp),
+    } }
+}
+fn foto_na_camada(arq: &Path) -> windows::core::Result<()> {
+    let (l, a, px) = pontos(arq)?;
+    unsafe {
+        FOTO = Some(Fotos { l: l as i32, a: a as i32, px });
+        let inst = GetModuleHandleW(None)?;
+        RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(proc_foto), hInstance: inst.into(), lpszClassName: w!("VisualCleanFoto"), ..Default::default() });
+        let mut ts: Vec<(HWND, RECT)> = vec![];
+        let (mut m, exe) = (MSG::default(), crate::fundo::hora_exe());
+        loop {
+            while PeekMessageW(&mut m, None, 0, 0, PM_REMOVE).as_bool() { DispatchMessageW(&m); }
+            let q = telas();
+            if q.len() != ts.len() || q.iter().zip(&ts).any(|(a, b)| *a != b.1 || !IsWindow(Some(b.0)).as_bool()) {
+                for t in ts.drain(..) { let _ = DestroyWindow(t.0); }
+                let Some(pai) = atras_dos_icones() else { std::thread::sleep(std::time::Duration::from_secs(1)); continue };
+                for q in q {
+                    let mut c = [POINT { x: q.left, y: q.top }];
+                    MapWindowPoints(None, Some(pai), &mut c);
+                    let h = CreateWindowExW(WS_EX_NOACTIVATE | crate::camada::estilo(), w!("VisualCleanFoto"), w!(""), WS_CHILD, c[0].x, c[0].y, q.right - q.left, q.bottom - q.top, Some(pai), None, Some(inst.into()), None)?;
+                    crate::camada::preparar(h);
+                    crate::camada::mostrar(h, pai);
+                    let _ = UpdateWindow(h);
+                    ts.push((h, q));
+                }
+            }
+            if exe.is_some() && crate::fundo::hora_exe().is_some_and(|x| Some(x) != exe) { gravar("tipo", json!("fim")); return Ok(()); }
+            let _ = MsgWaitForMultipleObjects(None, false, 1000, QS_ALLINPUT);
+        }
     }
 }
 /// Cena que estava com o Wallpaper Engine e o nosso motor sabe desenhar: passa para ca.
@@ -441,9 +536,9 @@ pub fn assumir() {
     }
 }
 /// Quando o nosso motor nao da conta, o Wallpaper Engine assume.
-pub fn reserva(arq: &str) { gravar("fica_we", json!(true)); if deles(&["-control", "openWallpaper", "-file", arq]) { gravar("tipo", json!("we")); } else { gravar("tipo", json!("imagem")); } }
+pub fn reserva(arq: &str) { if crate::camada::modo() { return gravar("tipo", json!("erro")); } if atual() != arq { return; } gravar("fica_we", json!(true)); if deles(&["-control", "openWallpaper", "-file", arq]) { gravar("tipo", json!("we")); } else { gravar("tipo", json!("imagem")); } }
 /// Guarda um quadro da cena como papel parado do Windows: aparece ao ligar o PC e quando o motor para.
-pub fn parado_da_cena(w: usize, h: usize, px: Vec<u8>) { std::thread::spawn(move || { let d = dados().join("papel-parado.bmp"); if bmp(&d, w, h, &px).is_ok() { let _ = por_no_windows(&d); } }); }
+pub fn parado_da_cena(w: usize, h: usize, px: Vec<u8>) { if crate::camada::modo() { return; } std::thread::spawn(move || { let d = dados().join("papel-parado.bmp"); if bmp(&d, w, h, &px).is_ok() { let _ = por_no_windows(&d); } }); }
 fn motor_video() -> bool {
     let mut sair = false;
     unsafe {
@@ -453,19 +548,20 @@ fn motor_video() -> bool {
         let mut pai = HWND::default();
         RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(proc_ouvido), hInstance: inst.into(), lpszClassName: w!("VisualCleanOuvido"), ..Default::default() });
         if let Ok(o) = CreateWindowExW(WS_EX_TOOLWINDOW, w!("VisualCleanOuvido"), w!(""), WS_POPUP, 0, 0, 0, 0, None, None, Some(inst.into()), None) { regras::ouvir_tela(o); }
-        let (mut lido, mut parado_) = (None, false);
+        let (mut lido, mut parado_) = (if crate::camada::modo() { Some(std::time::UNIX_EPOCH) } else { None }, false);
         let (mut vg, mut cfg, mut cfg_h) = (regras::Vigia::novo(), regras::ler(), regras::hora());
         let mut acs: Vec<Ac> = vec![]; // o que cada tela esta fazendo
         let (mut livre, mut pausado) = (false, false); // livre: parou e soltou a memoria
         let exe = crate::fundo::hora_exe();
         let mut volta = 0u32;
+        let (mut troca, mut falta_parado) = (std::time::Instant::now(), false);
         let mut abriu: Option<std::time::Instant> = None; // ainda esperando o tocador responder
         let mut ver: Option<std::time::Instant> = None; // falta conferir se apareceu
         let mut m = MSG::default();
         loop {
             while PeekMessageW(&mut m, None, 0, 0, PM_REMOVE).as_bool() { DispatchMessageW(&m); }
             if volta % 80 == 79 && exe.is_some() && crate::fundo::hora_exe().is_some_and(|x| Some(x) != exe) { sair = true; break; } // versao nova: o fundo abre de novo
-            if volta % 8 == 0 {
+            if volta % 2 == 0 {
                 let q = std::fs::metadata(dados().join("papel.json")).and_then(|m| m.modified()).ok();
                 let mudou_tela = !ts.is_empty() && { let v = telas(); v.len() != ts.len() || v.iter().zip(&ts).any(|(a, b)| *a != b.q) };
                 let caiu = !ts.is_empty() && !IsWindow(Some(ts[0].h)).as_bool(); // o Explorer reiniciou e levou a janela junto
@@ -474,14 +570,16 @@ fn motor_video() -> bool {
                 if q != lido || mudou_tela || caiu {
                     lido = q;
                     let e = estado();
-                    if e["tipo"] != "video" { break; }
+                    if e["tipo"] != "video" { if e["tipo"] == "cena" { for t in ts.drain(..) { guardar_velha(t); } } break; }
                     pausado = e["pausado"] == true;
                     let novo = e["arq"].as_str().unwrap_or("").to_string();
                     if (novo != arq || mudou_tela || caiu) && !livre {
-                        for t in ts.drain(..) { if let Some(p) = &t.tocador { let _ = p.Shutdown(); } let _ = DestroyWindow(t.h); }
+                        let mudou = novo != arq;
+                        for t in ts.drain(..) { if mudou && !caiu { guardar_velha(t); } else { if let Some(p) = &t.tocador { let _ = p.Shutdown(); } let _ = DestroyWindow(t.h); } }
                         arq = novo;
                         VEZ.fetch_add(1, Relaxed);
-                        abriu = None;
+                        PINTOU.store(false, Relaxed);
+                        (abriu, ver, troca, falta_parado) = (None, None, std::time::Instant::now(), mudou);
                         anotar(&format!("abrindo {arq}"));
                         parado_ = false;
                         acs.clear();
@@ -490,15 +588,16 @@ fn motor_video() -> bool {
                         for q in telas() {
                             let mut c = [POINT { x: q.left, y: q.top }];
                             MapWindowPoints(None, Some(pai), &mut c);
-                            let Ok(h) = CreateWindowExW(WS_EX_NOACTIVATE, w!("VisualCleanPapel"), w!(""), WS_CHILD, c[0].x, c[0].y, q.right - q.left, q.bottom - q.top, Some(pai), None, Some(inst.into()), None) else { continue };
+                            let Ok(h) = CreateWindowExW(WS_EX_NOACTIVATE | crate::camada::estilo(), w!("VisualCleanPapel"), w!(""), WS_CHILD, c[0].x, c[0].y, q.right - q.left, q.bottom - q.top, Some(pai), None, Some(inst.into()), None) else { continue };
+                            crate::camada::preparar(h);
                             let mut t = Tela { h, q, tocador: None };
                             AVISO.store(0, Relaxed);
-                            let ou: IMFPMediaPlayerCallback = Ouvinte.into();
+                            let ou: IMFPMediaPlayerCallback = Ouvinte { vez: VEZ.load(Relaxed) }.into();
                             let mut o = None;
                             if e["simples"] == true { AVISO.store(3, Relaxed); } else { match MFPCreateMediaPlayer(&HSTRING::from(arq.as_str()), false, MFP_OPTION_NONE, &ou, Some(h), Some(&mut o)) { Ok(()) => t.tocador = o, Err(e) => { anotar(&format!("sem o tocador: {}", e.message())); AVISO.store(3, Relaxed); } } }
                             if let Some(p) = &t.tocador { let _ = p.SetMute(true); let _ = p.Play(); }
                             afinar(&t, ts.len(), &cfg, Ac::Nada);
-                            let _ = ShowWindow(h, SW_SHOWNOACTIVATE);
+                            if !crate::camada::modo() { crate::camada::mostrar(h, pai); } // na camada so entra com o primeiro quadro pronto
                             ts.push(t);
                         }
                         abriu = Some(std::time::Instant::now());
@@ -506,8 +605,11 @@ fn motor_video() -> bool {
                 }
             }
             let mut av = AVISO.swap(0, Relaxed);
+            // o antigo so sai quando o novo ja tem imagem
+            if tem_velhas() && (ver.is_some_and(|t| t.elapsed().as_millis() > 250) || PINTOU.load(Relaxed) && abriu.is_none() || troca.elapsed().as_secs() > 6) { limpar_velhas(); }
+            if falta_parado && ver.is_some_and(|t| t.elapsed().as_millis() > 1200) { falta_parado = false; if !crate::camada::modo() { let a = arq.clone(); std::thread::spawn(move || { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); if atual() != a { return; } let d = dados().join("papel-parado.bmp"); if parado(Path::new(&a), &d, GetSystemMetrics(SM_CXSCREEN) as usize, GetSystemMetrics(SM_CYSCREEN) as usize).is_ok() && atual() == a { let _ = por_no_windows(&d); } }); } }
             if av == 1 { abriu = None; ver = Some(std::time::Instant::now()); }
-            if av == 0 && !parado_ && ver.is_some_and(|t| t.elapsed().as_millis() > 2500) { ver = None; if ts.first().is_some_and(|t| preto(&t.q)) { anotar("tela preta: mudando de caminho"); gravar("simples", json!(true)); lido = std::fs::metadata(dados().join("papel.json")).and_then(|m| m.modified()).ok(); av = 3; } }
+            if av == 0 && !parado_ && ver.is_some_and(|t| t.elapsed().as_millis() > 2500) { ver = None; if ts.first().is_some_and(|t| preto(&t.q)) { anotar("tela preta: mudando de caminho"); if atual() == arq { gravar("simples", json!(true)); } lido = std::fs::metadata(dados().join("papel.json")).and_then(|m| m.modified()).ok(); av = 3; } }
             if av == 0 && abriu.is_some_and(|t| t.elapsed().as_secs() > 5) { anotar("o tocador nao respondeu"); av = 3; }
             match av {
                 2 => for (i, t) in ts.iter().enumerate() { if let Some(p) = &t.tocador { let _ = p.SetPosition(&GUID::zeroed(), &windows::Win32::System::Com::StructuredStorage::PROPVARIANT::from(0i64)); if acs.get(i).is_none_or(|a| *a < Ac::Pausar) { let _ = p.Play(); } } },
@@ -518,6 +620,7 @@ fn motor_video() -> bool {
                     PARADO.store(parado_, Relaxed);
                     na_mao(arq.clone(), ts.iter().map(|t| (t.h.0 as isize, t.q.right - t.q.left, t.q.bottom - t.q.top)).collect(), VEZ.load(Relaxed));
                 }
+                3 if crate::camada::modo() => { gravar("tipo", json!("erro")); break; }
                 3 => for t in ts.iter() { let _ = ShowWindow(t.h, SW_HIDE); }, // fica a imagem parada por baixo
                 _ => {}
             }
@@ -544,15 +647,22 @@ fn motor_video() -> bool {
                     PARADO.store(parado_, Relaxed);
                 }
             }
+            if crate::camada::modo() && (PINTOU.load(Relaxed) || ver.is_some_and(|t| t.elapsed().as_millis() > 300)) { for t in &ts { crate::camada::mostrar(t.h, pai); } }
             volta += 1;
-            let _ = MsgWaitForMultipleObjects(None, false, 125, QS_ALLINPUT);
+            let _ = MsgWaitForMultipleObjects(None, false, if crate::camada::modo() && !PINTOU.load(Relaxed) { 30 } else { 125 }, QS_ALLINPUT);
         }
         VEZ.fetch_add(1, Relaxed);
         for t in ts { if let Some(p) = &t.tocador { let _ = p.Shutdown(); } let _ = DestroyWindow(t.h); }
-        let _ = InvalidateRect(Some(pai), None, true);
+        if !tem_velhas() { let _ = InvalidateRect(Some(pai), None, true); }
     }
     sair
 }
+thread_local! { static VELHAS: std::cell::RefCell<Vec<Box<dyn FnOnce()>>> = const { std::cell::RefCell::new(vec![]) }; }
+/// O papel antigo fica na tela, mudo, ate o novo aparecer: sem piscar o fundo do Windows no meio.
+pub fn guardar_para_depois(f: impl FnOnce() + 'static) { VELHAS.with(|v| v.borrow_mut().push(Box::new(f))); }
+pub fn limpar_velhas() { for f in VELHAS.with(|v| std::mem::take(&mut *v.borrow_mut())) { f(); } }
+fn tem_velhas() -> bool { VELHAS.with(|v| !v.borrow().is_empty()) }
+fn guardar_velha(t: Tela) { if let Some(p) = &t.tocador { unsafe { let _ = p.SetMute(true); } } guardar_para_depois(move || unsafe { if let Some(p) = &t.tocador { let _ = p.Shutdown(); } let _ = DestroyWindow(t.h); }); }
 /// O video esta mesmo aparecendo? Olha pontos da tela: tudo preto com um video que nao e preto quer dizer que falhou.
 fn preto(q: &RECT) -> bool {
     let claro = std::fs::read(dados().join("papel-parado.bmp")).is_ok_and(|b| b.len() > 60_000 && b[54..].iter().step_by(1009).filter(|x| **x > 24).count() * 4 > b.len() / 1009 / 4);
@@ -589,9 +699,11 @@ fn na_mao(arq: String, ts: Vec<(isize, i32, i32)>, vez: u32) {
                 SetDIBitsToDevice(dc, 0, 0, w as u32, a as u32, 0, 0, 0, a as u32, q.px.as_ptr() as *const _, &b, DIB_RGB_COLORS);
                 ReleaseDC(Some(h), dc);
             }
+            PINTOU.store(true, Relaxed);
         }
     });
 }
+static PINTOU: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static VEZ: AtomicU32 = AtomicU32::new(0);
 static PARADO: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 pub fn anotar(s: &str) { use std::io::Write; let p = dados().join("papel.log"); if std::fs::metadata(&p).is_ok_and(|m| m.len() > 60_000) { let _ = std::fs::remove_file(&p); } if let Ok(mut f) = std::fs::OpenOptions::new().append(true).create(true).open(p) { let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() }; let _ = writeln!(f, "{:02}/{:02} {:02}:{:02}:{:02} {s}", t.wDay, t.wMonth, t.wHour, t.wMinute, t.wSecond); } }

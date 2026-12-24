@@ -180,10 +180,10 @@ fn ouvir(mic: bool, fila: Arc<Mutex<Vec<f32>>>) {
 }
 
 // arquivo --------------------------------------------------------------
-struct Saida { w: IMFSinkWriter, v: u32, a: Option<u32> }
+pub struct Saida { pub w: IMFSinkWriter, pub v: u32, pub a: Option<u32> }
 unsafe impl Send for Saida {}
 impl Saida {
-    fn nova(p: &Path, w: u32, h: u32, fps: u32, taxa: u32, som: bool, placa: bool) -> windows::core::Result<Saida> {
+    pub fn nova(p: &Path, w: u32, h: u32, fps: u32, taxa: u32, som: bool, placa: bool) -> windows::core::Result<Saida> {
         unsafe {
             MFStartup(MF_VERSION, MFSTARTUP_FULL)?;
             let mut at = None;
@@ -225,7 +225,7 @@ impl Saida {
             Ok(Saida { w: s, v, a })
         }
     }
-    fn por(&self, i: u32, t: f64, d: f64, n: usize, f: impl FnOnce(&mut [u8])) -> windows::core::Result<()> {
+    pub fn por(&self, i: u32, t: f64, d: f64, n: usize, f: impl FnOnce(&mut [u8])) -> windows::core::Result<()> {
         unsafe {
             let b = MFCreateMemoryBuffer(n as u32)?;
             let mut p = std::ptr::null_mut();
@@ -254,6 +254,22 @@ fn trabalhar(q: [i32; 4], cf: Value) -> String {
     let arq = captura::nome_novo(&captura::pasta(&cf, true), "Video", if bruto { "y4m" } else { "mp4" });
     let mut cru = if bruto { let mut f = std::io::BufWriter::new(std::fs::File::create(&arq).unwrap()); use std::io::Write; let _ = write!(f, "YUV4MPEG2 W{} H{} F{fps}:1 Ip A1:1 C420jpeg\n", q[2], q[3]); Some(f) } else { None };
     let mut arq = arq;
+    if !bruto { // primeiro pela placa de video, sem passar a imagem pela memoria
+        use crate::clipador as cp;
+        let alt = regras::n(&cf, "video_alt", 0).clamp(0, 4320) as u32;
+        let (a, l) = if alt == 0 || alt >= q[3] as u32 { (q[3] as f64, q[2] as f64) } else { (alt as f64, q[2] as f64 * alt as f64 / q[3] as f64) };
+        let aj = cp::Aj { seg: 0.0, alt, fps, mbps: ((a * l * fps as f64 * qual * 1.15 / 1e6).round() as u32).clamp(3, 120), som: pc, mic, vol: regras::n(&cf, "video_vol_pc", 100) as f32 / 100.0, vol_mic: regras::n(&cf, "video_vol_mic", 100) as f32 / 100.0, cursor: cf["video_cursor"] != false, jogos: false };
+        let vivo = Arc::new(AtomicBool::new(true));
+        let v = vivo.clone();
+        std::thread::spawn(move || { while VIVO.load(Relaxed) && v.load(Relaxed) { std::thread::sleep(std::time::Duration::from_millis(15)); } v.store(false, Relaxed); });
+        pausar(false);
+        let r = cp::gravar_em(&arq, q, &aj, &|| (!PAUSA.load(Relaxed)).then(tempo), &vivo);
+        vivo.store(false, Relaxed);
+        match r {
+            Ok(()) => { VIVO.store(false, Relaxed); return arq.to_string_lossy().into(); }
+            Err(e) => { cp::anotar(&format!("gravador pela placa: {e}")); if !VIVO.load(Relaxed) || arq.exists() { VIVO.store(false, Relaxed); return if arq.exists() { arq.to_string_lossy().into() } else { format!("erro:{e}") }; } *TEMPO.lock().unwrap() = (0.0, None); }
+        }
+    }
     let mut s = None;
     if !bruto {
         // placa de video primeiro; se ela nao aceitar o tamanho, o processador; por ultimo, sem som

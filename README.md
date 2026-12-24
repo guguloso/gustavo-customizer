@@ -23,6 +23,10 @@ Windows 10 ou 11, 64 bits. Grátis e de código aberto.
 <td width="50%" valign="top"><img src="imagens/otimizar.jpg" alt="Otimização para o seu PC"><br><b>Otimização para o seu PC</b><br>Lê as suas peças, recomenda o que vale a pena e desfaz com um clique.</td>
 <td width="50%" valign="top"><img src="imagens/print.jpg" alt="Print e gravador"><br><b>Print e gravador</b><br>Escolha a área, risque, borre e copie. Grava a tela também.</td>
 </tr>
+<tr>
+<td width="50%" valign="top"><img src="imagens/clipes.jpg" alt="Clipes dos seus jogos"><br><b>Clipes dos seus jogos</b><br>Um atalho salva os últimos segundos. Corte, renomeie e mande.</td>
+<td width="50%" valign="top"><img src="imagens/visuais.jpg" alt="Visuais por script"><br><b>Visuais por script</b><br>Mude dock, barra e ilha e divida com os outros. <a href="VISUAIS.md">Como fazer</a>.</td>
+</tr>
 </table>
 
 ## Instalar
@@ -41,6 +45,7 @@ O app avisa quando sai versão nova e pergunta antes de trocar.
 | `Ctrl` `Alt` `W` | Trocar o papel de parede |
 | `Print Screen` | Print de uma área |
 | `Ctrl` `Alt` `G` | Gravar a tela |
+| `F8` | Salvar um clipe, com os Clipes ligados |
 
 ## Remover
 
@@ -74,7 +79,7 @@ Get-FileHash .\GustavoCustomizer-Setup.exe
 O resultado tem que ser:
 
 ```
-BC646C7282A1E905B1C4D7EF454D0113A7B0159F806607FEC14DF895DE4BC93C
+3FE127058AA854A2CF5DA90518FF07D06306C62A1C1323DCB262684D9721DFB1
 ```
 
 </details>
@@ -85,6 +90,8 @@ BC646C7282A1E905B1C4D7EF454D0113A7B0159F806607FEC14DF895DE4BC93C
 - Letra da música: nome e artista, para lrclib.net
 - Clima: a cidade, para open-meteo.com
 - Descobrir: a sua busca, para os sites escolhidos
+- YouTube: só quando você cola um link de clipe. O app baixa o yt-dlp e o Deno da página oficial de cada um para fazer isso
+- Loja e visuais da comunidade: a lista vem deste repositório, e cada app vem da página oficial dele
 - Atualização: consulta este repositório. Desliga em **Geral > Avisar de versão nova**
 
 </details>
@@ -110,6 +117,8 @@ O programa sai em `target/x86_64-pc-windows-gnu/release/GustavoCustomizer.exe`. 
 | `src/cena.rs`, `shader.rs`, `script.rs`, `particulas.rs`, `we.rs` | Motor das cenas |
 | `src/papel.rs`, `palco.rs`, `hub.rs`, `oficina.rs` | Papéis de parede e download |
 | `src/paginas.rs`, `ui.rs` | O app de configurações |
+| `src/clipador.rs`, `mp4.rs`, `tocador.rs` | Clipes |
+| `src/visual.rs`, `loja.rs`, `yt.rs` | Visuais, loja e YouTube |
 | `src/instala.rs`, `janelinha.rs`, `atualiza.rs` | Instalador e atualização |
 
 </details>
