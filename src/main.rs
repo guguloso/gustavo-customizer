@@ -1,9 +1,10 @@
 #![windows_subsystem = "windows"]
 mod acoes; mod atualiza; mod janelinha; mod oficina; mod alttab; mod ajustes; mod apps; mod barra; mod basicos; mod bandeja; mod camada; mod clipador; mod mp4;
-mod visual;
+mod visual; mod letras; mod anima; mod plugins; mod painel;
 mod yt;
 mod loja;
-mod tocador; mod captura; mod casca; mod cena; mod clipe; mod dock; mod energia; mod fundo; mod gravador; mod hub; mod ic; mod ilha; mod instala; mod janelas; mod memoria; mod mesa; mod midia; mod musicas; mod monitores; mod msi; mod paginas; mod paineis; mod appinfo; mod central; mod pagina; mod palco; mod papel; mod particulas; mod pc; mod programas; mod quedas; mod raycast; mod reg; mod regras; mod script; mod seletor; mod shader; mod som; mod sons; mod tarefas; mod terminal; mod texto; mod tiles; mod topo; mod video; mod we; mod win; mod ui;
+mod tocador; mod captura; mod casca; mod cena; mod avisos_db; mod busca;
+mod clipe; mod dock; mod energia; mod fundo; mod gravador; mod hub; mod ic; mod ilha; mod instala; mod janelas; mod memoria; mod mesa; mod midia; mod musicas; mod monitores; mod msi; mod paginas; mod paineis; mod appinfo; mod central; mod pagina; mod palco; mod papel; mod particulas; mod pc; mod programas; mod quedas; mod raycast; mod reg; mod regras; mod script; mod seletor; mod shader; mod som; mod sons; mod tarefas; mod terminal; mod texto; mod tiles; mod topo; mod video; mod we; mod win; mod ui;
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::time::Instant;
 use ui::*;
@@ -15,7 +16,7 @@ use windows::core::w;
 
 #[global_allocator] static MEM: quedas::Contado = quedas::Contado;
 pub const NOME: &str = "Gustavo Customizer";
-pub enum Msg { Pc(Box<pc::Pc>), Apps(Result<Vec<apps::App>, String>), Aviso(String, bool), Temp(u64, u32), Removido(String, Result<(), String>), Fim, Papeis(Vec<papel::Papel>), Baixando(String), Teclas, Dock, Acorda, Clipes(paginas::clipes_pg::CMsg), Vis(paginas::visuais_pg::VMsg), Mus(paginas::musicas_pg::MMsg), Hub(paginas::papel_pg::HubMsg) }
+pub enum Msg { Pc(Box<pc::Pc>), Apps(Result<Vec<apps::App>, String>), Aviso(String, bool), Nova(atualiza::Nova), Temp(u64, u32), Removido(String, Result<(), String>), Fim, Papeis(Vec<papel::Papel>), Baixando(String), Teclas, Dock, Acorda, Clipes(paginas::clipes_pg::CMsg), Vis(paginas::visuais_pg::VMsg), Est(paginas::estilo_pg::EMsg), Mus(paginas::musicas_pg::MMsg), Hub(paginas::papel_pg::HubMsg) }
 #[derive(Clone)]
 pub struct Correio { tx: Sender<Msg>, h: isize }
 impl Correio {
@@ -32,9 +33,13 @@ fn j() -> Option<&'static mut Janela> { unsafe { J.as_mut() } }
 pub fn hwnd() -> HWND { unsafe { FindWindowW(w!("VisualCleanApp"), None).unwrap_or_default() } }
 
 fn main() {
-    let arg: Vec<String> = std::env::args().skip(1).collect();
-    if arg.first().is_some_and(|a| a == "--teste") { return teste(&arg); }
-    if arg.first().is_some_and(|a| a == "--foto") && arg.len() >= 5 {
+    let mut arg: Vec<String> = std::env::args().skip(1).collect();
+    // "--pagina barra": "--barra" sozinho ja e a barra em si
+    let pagina = arg.first().is_some_and(|a| a == "--pagina") && arg.len() > 1;
+    if pagina { let p = arg.remove(1); arg[0] = format!("--{p}"); }
+    let arg = arg;
+    if !pagina && arg.first().is_some_and(|a| a == "--teste") { return teste(&arg); }
+    if !pagina && arg.first().is_some_and(|a| a == "--foto") && arg.len() >= 5 {
         unsafe { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); let _ = windows::Win32::Media::MediaFoundation::MFStartup(windows::Win32::Media::MediaFoundation::MF_VERSION, 0); }
         let ts: Vec<f64> = arg[4].split(',').filter_map(|x| x.parse().ok()).collect();
         let (w, h) = (arg.get(5).and_then(|x| x.parse().ok()).unwrap_or(960), arg.get(6).and_then(|x| x.parse().ok()).unwrap_or(540));
@@ -44,29 +49,31 @@ fn main() {
         }
         return;
     }
-    #[cfg(feature = "teste")] if arg.first().is_some_and(|a| a == "--som-teste") { let t = som::agora(); let p = std::path::Path::new(&arg[1]); let v = som::do_video(p); eprintln!("som: {:?} quadros em {:.2} s", v.as_ref().map(|v| v.len()), som::agora() - t); if let (Some(v), Some(b)) = (v, arg.get(2).and_then(|p| std::fs::read(p).ok())) { let r = som::abrir(&b); for i in [500usize, 4000, 9000] { eprintln!("som: trecho em {} casa em {:?}", i as f32 / 100.0, som::casar(&v, &r[i..i + 500], 0.0, 1e6)); } } return; }
-    #[cfg(feature = "teste")] if arg.first().is_some_and(|a| a == "--loja-teste") { unsafe { let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED); } for a in loja::lista().iter().filter(|a| arg.contains(&a.nome)) { eprintln!("{} -> {:?} | {:?}", a.nome, loja::instalar(a, &|_, _| ()), loja::estado(a)); if arg.iter().any(|x| x == "tirar") { eprintln!("tirou {:?} {:?}", loja::tirar(a), loja::estado(a)); } } return; }
-    #[cfg(feature = "teste")] if arg.first().is_some_and(|a| a == "--importar") { let r = papel::do_link(&arg[1], &|_, _| {}).map(|p| match p { papel::Pedido::Pronto(p) => format!("{p:?} {:?}", papel::aplicar(&p)), _ => "steam".into() }); let _ = std::fs::write("Z:\\tmp\\imp.txt", format!("{r:?}")); return; }
-    #[cfg(feature = "teste")] if arg.first().is_some_and(|a| a == "--medir") { unsafe { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); let _ = windows::Win32::Media::MediaFoundation::MFStartup(windows::Win32::Media::MediaFoundation::MF_VERSION, 0); } let r = cena::medir(std::path::Path::new(&arg[1]), Some(std::path::Path::new(&arg[2])), 1920, 1080, 24); let _ = std::fs::write(&arg[3], r.unwrap_or_else(|e| e)); std::process::exit(0); }
-    if arg.first().is_some_and(|a| a == "--apagar") { return instala::apagar(arg.get(1).and_then(|p| p.parse().ok()).unwrap_or(0)); }
-    if arg.first().is_some_and(|a| a == "--desinstalar") { unsafe { let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED); } return instala::remover(); }
+    #[cfg(feature = "teste")] if !pagina && arg.first().is_some_and(|a| a == "--som-teste") { let t = som::agora(); let p = std::path::Path::new(&arg[1]); let v = som::do_video(p); eprintln!("som: {:?} quadros em {:.2} s", v.as_ref().map(|v| v.len()), som::agora() - t); if let (Some(v), Some(b)) = (v, arg.get(2).and_then(|p| std::fs::read(p).ok())) { let r = som::abrir(&b); for i in [500usize, 4000, 9000] { eprintln!("som: trecho em {} casa em {:?}", i as f32 / 100.0, som::casar(&v, &r[i..i + 500], 0.0, 1e6)); } } return; }
+    #[cfg(feature = "teste")] if !pagina && arg.first().is_some_and(|a| a == "--loja-teste") { unsafe { let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED); } for a in loja::lista().iter().filter(|a| arg.contains(&a.nome)) { eprintln!("{} -> {:?} | {:?}", a.nome, loja::instalar(a, &|_, _| ()), loja::estado(a)); if arg.iter().any(|x| x == "tirar") { eprintln!("tirou {:?} {:?}", loja::tirar(a), loja::estado(a)); } } return; }
+    #[cfg(feature = "teste")] if !pagina && arg.first().is_some_and(|a| a == "--importar") { let r = papel::do_link(&arg[1], &|_, _| {}).map(|p| match p { papel::Pedido::Pronto(p) => format!("{p:?} {:?}", papel::aplicar(&p)), _ => "steam".into() }); let _ = std::fs::write("Z:\\tmp\\imp.txt", format!("{r:?}")); return; }
+    #[cfg(feature = "teste")] if !pagina && arg.first().is_some_and(|a| a == "--medir") { unsafe { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); let _ = windows::Win32::Media::MediaFoundation::MFStartup(windows::Win32::Media::MediaFoundation::MF_VERSION, 0); } let r = cena::medir(std::path::Path::new(&arg[1]), Some(std::path::Path::new(&arg[2])), 1920, 1080, 24); let _ = std::fs::write(&arg[3], r.unwrap_or_else(|e| e)); std::process::exit(0); }
+    if !pagina && arg.first().is_some_and(|a| a == "--apagar") { return instala::apagar(arg.get(1).and_then(|p| p.parse().ok()).unwrap_or(0)); }
+    if !pagina && arg.first().is_some_and(|a| a == "--desinstalar") { unsafe { let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED); } return instala::remover(); }
     if arg.is_empty() && instala::sou_setup() { return janelinha::instalar(); }
-    if arg.first().is_some_and(|a| a == "--atualizar") { return janelinha::atualizar(); }
-    if arg.first().is_some_and(|a| a == "--oficina") { return oficina::processo(arg.get(1).map_or("", |s| s)); }
-    if arg.first().is_some_and(|a| a == "--avisos") { return monitores::leitor(); }
-    instala::preparar(!arg.iter().any(|a| a == "--barra" || a == "--vigia" || a == "--desfazer"));
-    if arg.first().is_some_and(|a| a == "--desfazer") { std::process::exit(paginas::desfazer_tudo() as i32); }
-    if arg.first().is_some_and(|a| a == "--barra") { return casca::abrir(arg.iter().any(|a| a == "--esperar")); }
-    if arg.first().is_some_and(|a| a == "--vigia") { return casca::vigia(arg.get(1).and_then(|p| p.parse().ok()).unwrap_or(0)); }
-    if arg.first().is_some_and(|a| a == "--clipe") { return clipe::abrir(arg.get(1).cloned().unwrap_or_default(), arg.iter().any(|a| a == "papel")); }
-    if arg.first().is_some_and(|a| a == "--motor") { return papel::motor(); }
-    if arg.first().is_some_and(|a| a == "--fundo") { return fundo::abrir(); }
-    if arg.first().is_some_and(|a| a == "--acao") { return fundo::pedir(arg.get(1).map_or("", |s| s)); }
-    if arg.first().is_some_and(|a| a == "--clipes") { return if arg.get(1).is_some_and(|a| a == "prova") { clipador::fazer_prova() } else { clipador::abrir() }; }
-    if arg.first().is_some_and(|a| a == "--print") { return captura::abrir(arg.get(1).map_or("area", |s| s)); }
-    if arg.first().is_some_and(|a| a == "--gravar") { return if arg.get(1).is_some_and(|a| a == "area") { if !gravador::parar_aberta() { captura::abrir("gravar"); } } else { gravador::tela() }; }
-    if arg.first().is_some_and(|a| a == "--sons") { sons::arrumar(); return; }
-    if arg.first().is_some_and(|a| a == "--seletor") { return seletor::abrir(); }
+    if !pagina && arg.first().is_some_and(|a| a == "--atualizar") { return janelinha::atualizar(); }
+    if !pagina && arg.first().is_some_and(|a| a == "--oficina") { return oficina::processo(arg.get(1).map_or("", |s| s)); }
+    if !pagina && arg.first().is_some_and(|a| a == "--avisos") { return monitores::leitor(); }
+    instala::preparar(pagina || !arg.iter().any(|a| a == "--barra" || a == "--vigia" || a == "--desfazer"));
+    if !pagina && arg.first().is_some_and(|a| a == "--desfazer") { std::process::exit(paginas::desfazer_tudo() as i32); }
+    if !pagina && arg.first().is_some_and(|a| a == "--barra") { return casca::abrir(arg.iter().any(|a| a == "--esperar")); }
+    if !pagina && arg.first().is_some_and(|a| a == "--vigia") { return casca::vigia(arg.get(1).and_then(|p| p.parse().ok()).unwrap_or(0)); }
+    if !pagina && arg.first().is_some_and(|a| a == "--clipe") { return clipe::abrir(arg.get(1).cloned().unwrap_or_default(), arg.iter().any(|a| a == "papel")); }
+    if !pagina && arg.first().is_some_and(|a| a == "--motor") { return papel::motor(); }
+    if !pagina && arg.first().is_some_and(|a| a == "--fundo") { return fundo::abrir(); }
+    if !pagina && arg.first().is_some_and(|a| a == "--acao") { return fundo::pedir(arg.get(1).map_or("", |s| s)); }
+    if !pagina && arg.first().is_some_and(|a| a == "--painel") { return painel::abrir(); }
+    if !pagina && arg.first().is_some_and(|a| a == "--clipe-aviso") { return painel::aviso(arg.get(1).map_or("", |s| s), arg.get(2).map_or("", |s| s)); }
+    if !pagina && arg.first().is_some_and(|a| a == "--clipes") { return if arg.get(1).is_some_and(|a| a == "prova") { clipador::fazer_prova() } else { clipador::abrir() }; }
+    if !pagina && arg.first().is_some_and(|a| a == "--print") { return captura::abrir(arg.get(1).map_or("area", |s| s)); }
+    if !pagina && arg.first().is_some_and(|a| a == "--gravar") { return if arg.get(1).is_some_and(|a| a == "area") { if !gravador::parar_aberta() { captura::abrir("gravar"); } } else { gravador::tela() }; }
+    if !pagina && arg.first().is_some_and(|a| a == "--sons") { sons::arrumar(); return; }
+    if !pagina && arg.first().is_some_and(|a| a == "--seletor") { return seletor::abrir(); }
     unsafe {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
@@ -74,7 +81,7 @@ fn main() {
         let mut dupla = GetLastError() == ERROR_ALREADY_EXISTS;
         if dupla && arg.iter().any(|a| a == "--troca") { std::thread::sleep(std::time::Duration::from_millis(700)); dupla = false; } // reaberto como administrador
         if dupla {
-            if let Ok(h) = FindWindowW(w!("VisualCleanApp"), None) { let _ = ShowWindow(h, SW_RESTORE); let _ = SetForegroundWindow(h); if arg.iter().any(|a| a == "--opcoes") { let _ = PostMessageW(Some(h), WM_APP, WPARAM(1), LPARAM(0)); } }
+            if let Ok(h) = FindWindowW(w!("VisualCleanApp"), None) { let _ = ShowWindow(h, SW_RESTORE); let _ = SetForegroundWindow(h); if let Some(p) = arg.first().filter(|a| a.starts_with("--") && *a != "--opcoes") { let _ = std::fs::write(ajustes::dados().join("ir_pagina"), &p[2..]); let _ = PostMessageW(Some(h), WM_APP, WPARAM(2), LPARAM(0)); } if arg.iter().any(|a| a == "--opcoes") { let _ = PostMessageW(Some(h), WM_APP, WPARAM(1), LPARAM(0)); } }
             return;
         }
         fundo::ligar();
@@ -128,7 +135,8 @@ extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                     let t = match (l, d, c, f) { (true, _, true, _) => HTTOPLEFT, (_, true, true, _) => HTTOPRIGHT, (true, _, _, true) => HTBOTTOMLEFT, (_, true, _, true) => HTBOTTOMRIGHT, (true, ..) => HTLEFT, (_, true, ..) => HTRIGHT, (_, _, true, _) => HTTOP, (_, _, _, true) => HTBOTTOM, _ => HTCLIENT };
                     if t != HTCLIENT { return LRESULT(t as isize); }
                 }
-                return LRESULT(if y < q.top + (38.0 * e) as i32 && x < q.right - (138.0 * e) as i32 { HTCAPTION } else { HTCLIENT } as isize);
+                let liga = x >= q.left + (196.0 * e) as i32 && x < q.left + (234.0 * e) as i32 && y > q.top + (16.0 * e) as i32; // o botao de ligar fica nessa faixa
+                return LRESULT(if !liga && y < q.top + (38.0 * e) as i32 && x < q.right - (138.0 * e) as i32 { HTCAPTION } else { HTCLIENT } as isize);
             }
             WM_ERASEBKGND => return LRESULT(1),
             WM_GETMINMAXINFO => { let p = &mut *(lp.0 as *mut MINMAXINFO); p.ptMinTrackSize = POINT { x: (900.0 * e) as i32, y: (560.0 * e) as i32 }; return LRESULT(0); }
@@ -147,8 +155,10 @@ extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             WM_KEYUP | WM_SYSKEYUP => if let Some(j) = j() { if j.app.tecla_sobe(wp.0 as u16) { sujo(); return LRESULT(0); } },
             WM_CHAR => if let Some(j) = j() { if let Some(c) = char::from_u32(wp.0 as u32) { if j.ui.foco.is_some() { j.ui.teclas.push(c); sujo(); } } return LRESULT(0); },
             WM_SETCURSOR => if (lp.0 & 0xffff) as u32 == HTCLIENT { let mao = j().is_some_and(|j| j.ui.mao); SetCursor(LoadCursorW(None, if mao { IDC_HAND } else { IDC_ARROW }).ok()); return LRESULT(1); },
+            // o programa foi atualizado com esta janela aberta: ela reabre ja na versao nova, na mesma pagina
+            WM_TIMER if j().is_some_and(|j| j.app.trocado()) => { if !IsIconic(h).as_bool() { fundo::eu(&["--pagina", j().unwrap().app.nome_pg(), "--troca"]); } let _ = DestroyWindow(h); return LRESULT(0); }
             WM_TIMER => if let Some(j) = j() { if j.app.tique() && !IsIconic(h).as_bool() { sujo(); } return LRESULT(0); },
-            WM_APP => if let Some(j) = j() { if wp.0 == 1 { j.app.ir_opcoes(); } while let Ok(m) = j.rx.try_recv() { j.app.chegou(m); } sujo(); return LRESULT(0); },
+            WM_APP => if let Some(j) = j() { if wp.0 == 1 { j.app.ir_opcoes(); } if wp.0 == 2 { let p = ajustes::dados().join("ir_pagina"); if let Ok(t) = std::fs::read_to_string(&p) { let _ = std::fs::remove_file(p); j.app.ir(t.trim()); } } while let Ok(m) = j.rx.try_recv() { j.app.chegou(m); } sujo(); return LRESULT(0); },
             WM_PAINT => {
                 let mut p = PAINTSTRUCT::default();
                 BeginPaint(h, &mut p);
@@ -179,6 +189,7 @@ extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
 
 /// Sem janela: confere leitura, aplicar e desfazer. Usado nos testes.
 fn teste(a: &[String]) {
+    #[cfg(feature = "teste")] if a.get(1).is_some_and(|s| s == "letra") { return letras::prova(&a[2]); }
     #[cfg(feature = "teste")] if a.get(1).is_some_and(|s| s == "apps") { return appinfo::prova(&a[2]); }
     if a.get(1).is_some_and(|s| s == "link") { // --teste link saida link...
         let mut o = String::new();

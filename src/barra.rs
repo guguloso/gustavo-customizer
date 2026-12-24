@@ -11,7 +11,9 @@ impl Cfg {
         let v = std::fs::read_to_string(dados().join("config.json")).ok().and_then(|s| serde_json::from_str::<Value>(&s).ok()).and_then(|v| v.as_object().cloned()).unwrap_or_default();
         Cfg { v, em: Map::new() }
     }
-    pub fn g(&self, k: &str) -> Option<&Value> { self.em.get(k).or_else(|| self.v.get(k)) }
+    /// O visual fica por cima, menos no que a pessoa mudou na mao depois de liga-lo.
+    pub fn g(&self, k: &str) -> Option<&Value> { self.em.get(k).filter(|_| !self.meu(k)).or_else(|| self.v.get(k)) }
+    fn meu(&self, k: &str) -> bool { self.v.get("visual_meu").and_then(|v| v.as_array()).is_some_and(|l| l.iter().any(|x| x == k)) }
     pub fn b(&self, k: &str, d: bool) -> bool { self.g(k).and_then(|v| v.as_bool()).unwrap_or(d) }
     pub fn n(&self, k: &str, d: i64) -> i64 { self.g(k).and_then(|v| v.as_i64()).unwrap_or(d) }
     pub fn f(&self, k: &str, d: f64) -> f64 { self.g(k).and_then(|v| v.as_f64()).unwrap_or(d) }
@@ -20,7 +22,13 @@ impl Cfg {
     pub fn por(&mut self, mudas: &[(&str, Value)]) {
         self.v = Cfg::ler().v;
         self.v.insert("versao".into(), json!(2));
-        for (k, x) in mudas { self.v.insert(k.to_string(), x.clone()); }
+        for (k, x) in mudas { if x.is_null() { self.v.shift_remove(*k); } else { self.v.insert(k.to_string(), x.clone()); } } // nulo: volta ao padrao
+        if mudas.iter().any(|m| m.0 == "visual") { self.v.shift_remove("visual_meu"); }
+        else if self.v.get("visual").and_then(|v| v.as_str()).is_some_and(|s| !s.is_empty()) {
+            let mut l = self.v.get("visual_meu").and_then(|v| v.as_array()).cloned().unwrap_or_default();
+            for (k, x) in mudas { if crate::visual::MAPA.iter().any(|m| m.1 == *k) { l.retain(|y| y != k); if !x.is_null() { l.push(json!(k)); } } }
+            self.v.insert("visual_meu".into(), json!(l));
+        }
         let (a, t) = (dados().join("config.json"), dados().join("config.novo"));
         if std::fs::write(&t, serde_json::to_string_pretty(&self.v).unwrap()).is_ok() { let _ = std::fs::rename(&t, &a); }
     }

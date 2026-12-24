@@ -3,7 +3,7 @@ use crate::clipe::Imagem;
 use crate::{gravador, ic, regras, ui::*};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
-use windows::core::{w, BOOL, HSTRING};
+use windows::core::{w, BOOL};
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::{Direct2D::ID2D1Bitmap, Dwm::*, Gdi::*, Imaging::*};
 use windows::Win32::System::{Com::{StructuredStorage::{CreateStreamOnHGlobal, GetHGlobalFromStream}, *}, DataExchange::*, LibraryLoader::GetModuleHandleW, Memory::*, Threading::CreateMutexW};
@@ -409,76 +409,17 @@ extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
 }
 
 // aviso no canto -----------------------------------------------------
-struct Av { ui: Ui, im: Imagem, foto: Option<Foto>, b: Option<ID2D1Bitmap>, t: String, sub: String, arq: String, ini: std::time::Instant, x: i32, y: i32, sai: Option<std::time::Instant> }
-static mut A: Option<Av> = None;
-#[allow(static_mut_refs)]
-fn av() -> Option<&'static mut Av> { unsafe { A.as_mut() } }
 /// Miniatura do que acabou de ser feito. Clique abre o arquivo.
 pub fn avisar(s: String, foto: Option<Foto>) {
     if regras::ler()["print_aviso"] == false { return; }
-    let video = s.ends_with(".mp4");
-    let (t, sub) = if s.starts_with("erro:") { ("Não gravou".to_string(), s[5..].to_string()) } else if video { ("Vídeo salvo".into(), "Clique para abrir".into()) } else if foto.is_some() { (if s.is_empty() { "Copiado" } else { "Copiado e salvo" }.into(), if s.is_empty() { "Cole com Ctrl+V" } else { "Clique para abrir" }.into()) } else { (s.clone(), "Cor copiada".into()) };
-    unsafe {
-        if let Ok(v) = FindWindowW(w!("VisualCleanAviso"), None) { let _ = PostMessageW(Some(v), WM_CLOSE, WPARAM(0), LPARAM(0)); }
-        let inst = GetModuleHandleW(None).unwrap();
-        RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(proc_av), hInstance: inst.into(), lpszClassName: w!("VisualCleanAviso"), hCursor: LoadCursorW(None, IDC_HAND).unwrap_or_default(), ..Default::default() });
-        let mut mi = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
-        let mut p = POINT::default();
-        let _ = GetCursorPos(&mut p);
-        let _ = GetMonitorInfoW(MonitorFromPoint(p, MONITOR_DEFAULTTONEAREST), &mut mi);
-        let Ok(h) = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, w!("VisualCleanAviso"), w!(""), WS_POPUP, mi.rcWork.left, mi.rcWork.top, 10, 10, None, None, Some(inst.into()), None) else { return };
-        let e = GetDpiForWindow(h).max(96) as f32 / 96.0;
-        let Ok(ui) = Ui::novo() else { return };
-        let mut im = Imagem::nova();
-        im.medir((330.0 * e) as i32, (92.0 * e) as i32);
-        let (x, y) = (mi.rcWork.right - im.w - (8.0 * e) as i32, mi.rcWork.bottom - im.h - (80.0 * e) as i32);
-        A = Some(Av { ui, im, foto, b: None, t, sub, arq: if video || std::path::Path::new(&s).is_file() { s } else { String::new() }, ini: std::time::Instant::now(), x, y, sai: None });
-        SetTimer(Some(h), 1, 15, None);
-        av().unwrap().pintar(h);
-        let _ = ShowWindow(h, SW_SHOWNOACTIVATE);
-        let mut m = MSG::default();
-        while GetMessageW(&mut m, None, 0, 0).as_bool() { DispatchMessageW(&m); }
-    }
+    use crate::{ic, painel::{cartao, Cartao}};
+    let foto = foto.map(|f| { let mut p = f.px; for a in p.chunks_exact_mut(4) { a[3] = 255; } crate::win::Foto { px: p.into(), w: f.w, h: f.h } });
+    let ac = crate::paginas::cor_atual();
+    let k = |titulo: &str, texto: &str| Cartao { cor: ac, ico: ic::IMAGEM, titulo: titulo.into(), texto: texto.into(), foto: None, arq: None, amostra: None, seg: 4.0 };
+    if let Some(e) = s.strip_prefix("erro:") { return cartao(Cartao { cor: 0xff9f0a, ico: ic::WARNING, ..k("Não gravou", e) }); }
+    if s.ends_with(".mp4") { return cartao(Cartao { cor: 0xff3b4e, ico: ic::PLAY, foto: quadro_do(std::path::Path::new(&s)), arq: Some(s), ..k("Vídeo salvo", "Clique para abrir") }); }
+    if let Some(c) = s.strip_prefix('#').and_then(|h| u32::from_str_radix(h, 16).ok()) { return cartao(Cartao { cor: c, amostra: Some(c), ..k(&s, "Cor copiada") }); }
+    if s.is_empty() { cartao(Cartao { foto, ..k("Print copiado", "Cole com Ctrl + V") }) } else { cartao(Cartao { foto, arq: Some(s), ..k("Print salvo", "Já copiado. Clique para abrir") }) }
 }
-impl Av {
-    fn pintar(&mut self, h: HWND) {
-        let e = unsafe { GetDpiForWindow(h) }.max(96) as f32 / 96.0;
-        let u = &mut self.ui;
-        if u.comecar_em(self.im.dc, self.im.w, self.im.h, e * 96.0).is_err() { return; }
-        let v = match self.sai { Some(t) => 1.0 - t.elapsed().as_secs_f32() / 0.22, None => (self.ini.elapsed().as_secs_f32() / 0.28).min(1.0) }.clamp(0.0, 1.0);
-        let v = 1.0 - (1.0 - v).powi(3);
-        let (w, a) = (self.im.w as f32 / e, self.im.h as f32 / e);
-        let q = r(6.0, 6.0, w - 12.0, a - 12.0);
-        for k in 0..5 { u.ret(q.dentro(-(k as f32)), 17.0 + k as f32, Cor(1, 0.06)); }
-        u.ret(q, 17.0, Cor(0x1b1c1f, 0.98));
-        u.borda(q, 17.0, Cor(0xfffffe, 0.11), 1.0);
-        let m = r(q.x + 10.0, q.y + 10.0, 96.0, 60.0);
-        match &self.foto {
-            Some(f) => { if self.b.is_none() { self.b = u.bitmap(&f.px, f.w as u32, f.h as u32); } if let Some(b) = &self.b { let (fw, fh) = (f.w as f32, f.h as f32); let s = (m.w / fw).max(m.h / fh); let (sw, sh) = (m.w / s, m.h / s); u.bmp(b, m, Some(r((fw - sw) / 2.0, (fh - sh) / 2.0, sw, sh)), false); u.borda(m, 3.0, Cor(0xfffffe, 0.14), 1.0); } }
-            None => if let Some(c) = u32::from_str_radix(self.t.trim_start_matches('#'), 16).ok().filter(|_| self.t.starts_with('#')) { u.ret(m, 9.0, Cor(if c == 0xffffff { 0xfffffe } else { c }, 1.0)); } else { u.ret(m, 9.0, Cor(acento(), 1.0)); u.ico(m.x + 48.0, m.y + 30.0, 26.0, if self.arq.ends_with(".mp4") { ic::FILMADORA } else if self.t.starts_with("Não") { ic::WARNING } else { ic::PALETA }, Cor(0xfffffe, 1.0)); }
-        }
-        u.txt(r(m.x + 110.0, q.y + 17.0, q.w - 130.0, 22.0), &self.t, 14.0, 600, Cor(0xfffffe, 1.0), Al::E);
-        u.txt(r(m.x + 110.0, q.y + 40.0, q.w - 130.0, 20.0), &self.sub, 12.0, 400, Cor(0xfffffe, 0.6), Al::E);
-        u.acabar();
-        unsafe {
-            let _ = GdiFlush();
-            let _ = UpdateLayeredWindow(h, None, Some(&POINT { x: self.x + ((1.0 - v) * 40.0 * e) as i32, y: self.y }), Some(&SIZE { cx: self.im.w, cy: self.im.h }), Some(self.im.dc), Some(&POINT::default()), COLORREF(0), Some(&BLENDFUNCTION { BlendOp: 0, BlendFlags: 0, SourceConstantAlpha: (v * 255.0) as u8, AlphaFormat: 1 }), ULW_ALPHA);
-        }
-    }
-}
-extern "system" fn proc_av(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
-    unsafe {
-        let Some(j) = av() else { return DefWindowProcW(h, m, wp, lp) };
-        match m {
-            WM_TIMER => {
-                if let Some(t) = j.sai { j.pintar(h); if t.elapsed().as_millis() > 230 { let _ = DestroyWindow(h); } }
-                else if j.ini.elapsed().as_millis() < 400 { j.pintar(h); } else if j.ini.elapsed().as_secs() >= 4 { j.sai = Some(std::time::Instant::now()); }
-            }
-            WM_LBUTTONUP => { if !j.arq.is_empty() { ShellExecuteW(None, w!("open"), &HSTRING::from(j.arq.as_str()), None, None, SW_SHOWNORMAL); } j.sai = Some(std::time::Instant::now()); }
-            WM_RBUTTONUP => { if !j.arq.is_empty() { ShellExecuteW(None, w!("open"), w!("explorer.exe"), &HSTRING::from(format!("/select,\"{}\"", j.arq)), None, SW_SHOWNORMAL); } j.sai = Some(std::time::Instant::now()); }
-            WM_DESTROY => PostQuitMessage(0),
-            _ => return DefWindowProcW(h, m, wp, lp),
-        }
-        LRESULT(0)
-    }
-}
+/// Um quadro do comeco do video, para o aviso mostrar o que foi gravado.
+fn quadro_do(p: &std::path::Path) -> Option<crate::win::Foto> { unsafe { let _ = windows::Win32::Media::MediaFoundation::MFStartup(windows::Win32::Media::MediaFoundation::MF_VERSION, 0); } let r = crate::video::Leitor::novo(p).ok()?; r.ir(r.dur * 0.3); let (_, s) = r.proximo()?; let q = r.quadro(&s, 320, 180)?; Some(crate::win::Foto { px: q.px.into(), w: 320, h: 180 }) }

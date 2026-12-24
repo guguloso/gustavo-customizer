@@ -12,8 +12,11 @@ use windows::Win32::System::Threading::*;
 use windows::Win32::UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::*};
 
 /// O que a tecla pediu.
-#[derive(Clone, Copy, PartialEq, Debug)] pub enum Q { Anda(i32), Janela(i32), Vai, Nada, Sair, Fechar, Guardar }
+#[derive(Clone, Copy, PartialEq, Debug)] pub enum Q { Anda(i32), Janela(i32), Vai, Nada, Sair, Fechar, Guardar, Win }
 pub static LIGADO: AtomicBool = AtomicBool::new(false);
+/// O que a tecla Windows sozinha abre: 0 e o menu Iniciar de sempre, 1 a busca, 2 os programas.
+pub static WIN: AtomicU32 = AtomicU32::new(0);
+static SOZINHA: AtomicBool = AtomicBool::new(false);
 static ABERTO: AtomicBool = AtomicBool::new(false);
 static SEGURA: AtomicU32 = AtomicU32::new(0); // quando a Tab andou por ultimo, enquanto fica apertada
 
@@ -25,6 +28,18 @@ extern "system" fn gancho(n: i32, w: WPARAM, l: LPARAM) -> LRESULT {
         let desce = k.flags.0 & 0x80 == 0;
         let on = ABERTO.load(Relaxed);
         let baixa = |v: u16| GetAsyncKeyState(v as i32) < 0;
+        if k.flags.0 & 0x10 == 0 { // teclas de verdade; as que nos mesmos mandamos passam direto
+            let w = matches!(k.vkCode, 0x5b | 0x5c);
+            if w && desce { if !SOZINHA.load(Relaxed) && !baixa(k.vkCode as u16) { SOZINHA.store(WIN.load(Relaxed) > 0 && !baixa(0x11) && !baixa(0x12) && !baixa(0x10), Relaxed); } }
+            else if desce { SOZINHA.store(false, Relaxed); }
+            else if w && SOZINHA.swap(false, Relaxed) && WIN.load(Relaxed) > 0 && !baixa(0x01) {
+                // uma tecla sem uso no meio faz o Windows desistir do menu Iniciar
+                let t = |v: u16, f: u32| INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VIRTUAL_KEY(v), wScan: 0, dwFlags: KEYBD_EVENT_FLAGS(f), time: 0, dwExtraInfo: 0 } } };
+                SendInput(&[t(0xe8, 0), t(0xe8, 2), t(k.vkCode as u16, 3)], size_of::<INPUT>() as i32);
+                avisar(Ev::Troca(Q::Win));
+                return LRESULT(1);
+            }
+        }
         match k.vkCode as u16 {
             0x12 | 0xa4 | 0xa5 => { if !desce && on { ABERTO.store(false, Relaxed); avisar(Ev::Troca(Q::Vai)); } passa() } // soltou o Alt: vai
             0x09 => {
@@ -47,10 +62,11 @@ extern "system" fn gancho(n: i32, w: WPARAM, l: LPARAM) -> LRESULT {
     }
 }
 /// Liga ou desliga. O gancho so nasce se a opcao for usada.
-pub fn ligar(on: bool) {
+pub fn ligar(on: bool, tecla: u32) {
     static JA: AtomicBool = AtomicBool::new(false);
     LIGADO.store(on, Relaxed);
-    if !on || JA.swap(true, Relaxed) { return; }
+    WIN.store(tecla, Relaxed);
+    if !on && tecla == 0 || JA.swap(true, Relaxed) { return; }
     std::thread::spawn(|| unsafe {
         let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
         let i = windows::Win32::System::LibraryLoader::GetModuleHandleW(None).unwrap();
@@ -60,13 +76,21 @@ pub fn ligar(on: bool) {
     });
 }
 
+/// Divide em linhas que cabem em `max`, com o menor numero delas e larguras parecidas.
+fn repartir(c: &[f32], max: f32) -> Vec<Vec<f32>> {
+    let faz = |lim: f32| { let mut l: Vec<Vec<f32>> = vec![vec![]]; for c in c { let u = l.last_mut().unwrap(); if !u.is_empty() && u.iter().sum::<f32>() + c + VAO * u.len() as f32 > lim { l.push(vec![*c]); } else { u.push(*c); } } l };
+    let n = faz(max).len();
+    let (mut i, mut f) = (0.0, max);
+    for _ in 0..16 { let m = (i + f) / 2.0; if faz(m).len() <= n { f = m; } else { i = m; } }
+    faz(f)
+}
 struct App { nome: String, exe: String, png: PathBuf, hs: Vec<isize>, ts: Vec<String>, j: usize, z: Fis, prop: f32, foto: Option<Foto>, bm: Option<ID2D1Bitmap>, vi: Fis }
-pub struct Alternar { pub f: Folha, l: Vec<App>, sel: usize, on: bool, desde: Instant, op: Fis, re: [Fis; 4], cels: Vec<R>, alt: f32, previa: bool, minis: HashMap<isize, Foto>, vez: u32, fundo: Option<Foto>, bf: Option<ID2D1Bitmap>, placa: (i32, i32), tela: RECT, rato: (i32, i32), ap: Option<usize>, xis: bool }
+pub struct Alternar { pub f: Folha, l: Vec<App>, sel: usize, on: bool, desde: Instant, op: Fis, re: [Fis; 4], cels: Vec<R>, alt: f32, quer: f32, previa: bool, minis: HashMap<isize, Foto>, vez: u32, fundo: Option<Foto>, bf: Option<ID2D1Bitmap>, placa: (i32, i32), tela: RECT, rato: (i32, i32), ap: Option<usize>, xis: bool }
 const PAD: f32 = 20.0; // dentro do vidro
 const SOM: f32 = 26.0; // sombra em volta
 const PE: f32 = 34.0; // linha do nome
 impl Alternar {
-    pub fn novo() -> Alternar { Alternar { f: Folha::nova("Alternar", false), l: vec![], sel: 0, on: false, desde: Instant::now(), op: Fis::nova(0.0, 900.0, 58.0), re: [Fis::nova(0.0, 700.0, 46.0); 4], cels: vec![], alt: 150.0, previa: true, minis: HashMap::new(), vez: 0, fundo: None, bf: None, placa: (0, 0), tela: RECT::default(), rato: (0, 0), ap: None, xis: false } }
+    pub fn novo() -> Alternar { Alternar { f: Folha::nova("Alternar", false), l: vec![], sel: 0, on: false, desde: Instant::now(), op: Fis::nova(0.0, 900.0, 58.0), re: [Fis::nova(0.0, 700.0, 46.0); 4], cels: vec![], alt: 150.0, quer: 168.0, previa: true, minis: HashMap::new(), vez: 0, fundo: None, bf: None, placa: (0, 0), tela: RECT::default(), rato: (0, 0), ap: None, xis: false } }
     /// Tamanho do icone: 96, menos quando nao cabe.
     fn lado(&self) -> f32 { let w = (self.tela.right - self.tela.left) as f32 / self.f.esc() * 0.92 - 2.0 * PAD; (w / self.l.len().max(1) as f32 / 1.14).clamp(34.0, 96.0) }
     fn passo(&self) -> f32 { (self.lado() * 1.14).round() }
@@ -80,13 +104,17 @@ impl Alternar {
         let b = SOM + PAD;
         let (w, h);
         if self.previa {
-            let mut a = 168.0f32;
-            let linhas = loop { // diminui ate caber
-                let mut l: Vec<Vec<f32>> = vec![vec![]];
-                for x in &self.l { let c = (a * x.prop).clamp(a * 0.8, a * 1.9).round() + 2.0 * MAR; let u = l.last_mut().unwrap(); if !u.is_empty() && u.iter().sum::<f32>() + c + VAO * u.len() as f32 > tw * 0.84 { l.push(vec![c]); } else { u.push(c); } }
+            let mut a = self.quer;
+            let mut linhas = loop { // diminui ate caber
+                let c: Vec<f32> = self.l.iter().map(|x| (a * x.prop).clamp(a * 0.8, a * 1.9).round() + 2.0 * MAR).collect();
+                let l = repartir(&c, tw * 0.84);
                 if a < 60.0 || l.len() as f32 * (a + CAB + MAR + VAO) < th * 0.78 { break l; }
                 a *= 0.88;
             };
+            // as linhas terminam juntas: o vidro fica do tamanho exato do que tem dentro
+            let larg = |l: &Vec<f32>| l.iter().sum::<f32>() + VAO * (l.len() - 1) as f32;
+            let m = linhas.iter().map(larg).fold(0.0, f32::max);
+            for l in &mut linhas { let v = VAO * (l.len() - 1) as f32; let k = ((m - v) / (larg(l) - v)).min(1.6); for c in l.iter_mut() { *c *= k; } }
             self.alt = a;
             let maior = linhas.iter().map(|l| l.iter().sum::<f32>() + VAO * (l.len() - 1) as f32).fold(0.0, f32::max);
             let ch = a + CAB + MAR;
@@ -152,6 +180,7 @@ static USADAS: std::sync::Mutex<Vec<isize>> = std::sync::Mutex::new(vec![]);
 pub fn usada(h: HWND) { let h = h.0 as isize; let mut v = USADAS.lock().unwrap(); if h == 0 || v.first() == Some(&h) { return; } v.retain(|x| *x != h); v.insert(0, h); v.truncate(60); }
 fn listar(c: &mut Casca) {
     usada(win::frente());
+    c.alt.quer = c.cfg.n("alttab_tam", 168).clamp(90, 320) as f32;
     c.alt.previa = c.cfg.s("alttab_modo", "previa") == "previa";
     let uma = c.alt.previa || c.cfg.b("alttab_janelas", false);
     let mut l: Vec<App> = vec![];
@@ -204,6 +233,7 @@ pub fn tecla(c: &mut Casca, q: Q) {
         Q::Janela(d) if a.previa => { a.sel = a.linha(d); a.realcar(false); }
         Q::Janela(d) => { let x = &mut a.l[a.sel]; x.j = (x.j as i32 + d).rem_euclid(x.hs.len() as i32) as usize; }
         Q::Vai => { let x = &a.l[a.sel]; let h = x.hs[x.j]; fechar(a); ir(h); }
+        Q::Win => {}
         Q::Nada => fechar(a),
         Q::Sair | Q::Fechar | Q::Guardar => {
             let x = &a.l[a.sel];
@@ -282,13 +312,15 @@ pub fn quadro(c: &mut Casca) -> bool {
         u.escala(0.0, 0.0, e);
         let (w, h) = (pw as f32 / e, ph as f32 / e);
         let q = r(SOM, SOM, w - 2.0 * SOM, h - 2.0 * SOM);
-        const Z: f32 = 26.0;
-        for k in 0..20 { let k = k as f32; u.ret(r(q.x - k, q.y - k + 5.0, q.w + 2.0 * k, q.h + 2.0 * k - 2.0), Z + k, Cor(0, 0.017)); }
-        let vid = Cor(if claro() { 0xf4f4f7 } else { 0x1d1d21 }, if bf.is_some() { 0.62 } else { 0.95 });
-        if let Some(b) = &bf { let t = u.tinta_foto(b, r((g.tela.left - g.f.x) as f32 / e, (g.tela.top - g.f.y) as f32 / e, (g.tela.right - g.tela.left) as f32 / e, (g.tela.bottom - g.tela.top) as f32 / e), 1.0); u.ret_com(q, Z, t.as_ref()); }
-        u.ret(q, Z, vid);
+        let es0 = estilo();
+        let z0 = (26.0 * es0.canto).min(q.h / 2.0);
+        for k in 0..20 { let k = k as f32; u.ret(r(q.x - k, q.y - k + 5.0, q.w + 2.0 * k, q.h + 2.0 * k - 2.0), z0 + k, Cor(0, 0.017)); }
+        let es = estilo();
+        let vid = Cor(es.painel.unwrap_or(if claro() { 0xf4f4f7 } else { 0x1d1d21 }), es.opac.unwrap_or(if bf.is_some() { 0.62 } else { 0.95 }));
+        if let Some(b) = &bf { let t = u.tinta_foto(b, r((g.tela.left - g.f.x) as f32 / e, (g.tela.top - g.f.y) as f32 / e, (g.tela.right - g.tela.left) as f32 / e, (g.tela.bottom - g.tela.top) as f32 / e), 1.0); u.ret_com(q, z0, t.as_ref()); }
+        u.ret(q, z0, vid);
         let l = u.tinta((0.0, q.y), (0.0, q.y + q.h), &[(0.0, Cor(0xffffff, if claro() { 0.7 } else { 0.3 })), (1.0, Cor(0xffffff, if claro() { 0.3 } else { 0.09 }))], 1.0);
-        u.borda_com(q, Z, l.as_ref(), 1.0);
+        u.borda_com(q, z0, l.as_ref(), 1.0);
         u.escala(0.0, 0.0, 1.0);
         u.fixo = fx;
         });

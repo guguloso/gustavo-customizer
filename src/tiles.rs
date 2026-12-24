@@ -7,7 +7,21 @@ use std::path::{Path, PathBuf};
 
 /// nome, estilo, cor, vidro do dock. Adaptados do SQL OS (trippinginmylaces, licenca MIT).
 pub const TEMAS: &[(&str, &str, u32, &str)] = &[("iOS", "cor", 0xF2F2F7, "auto"), ("Escuro", "escuro", 0xF2F2F7, "preta"), ("Vidro", "vidro", 0xF2F2F7, "branca"), ("Mangá", "manga", 0xF2F2F7, "preta"), ("Rosa", "solido", 0xFF9EBF, "icone"), ("Azul", "solido", 0x7DB8FF, "icone"), ("Lilás", "solido", 0xB9A3FF, "icone"), ("Menta", "solido", 0x86DDBB, "icone"), ("Pêssego", "solido", 0xFFB38A, "icone"), ("Pink", "claro", 0xFF1D65, "icone"), ("Fogo", "tingido", 0xFF7A2A, "preta"), ("Preto e branco", "tingido", 0xF2F2F7, "preta")];
-pub fn tema(n: &str) -> (&'static str, u32, &'static str) { let t = TEMAS.iter().find(|t| t.0 == n).unwrap_or(&TEMAS[0]); (t.1, t.2, t.3) }
+/// Cor que o tema esta seguindo, ja arredondada: so existem 18 tons e um cinza, para nao guardar um desenho novo a cada capa.
+static SEGUE: std::sync::Mutex<Option<u32>> = std::sync::Mutex::new(None);
+pub fn seguir(c: Option<u32>) -> bool {
+    let c = c.map(|c| {
+        let v = rgb(c); let (a, b) = (v.iter().fold(0f32, |a, b| a.max(*b)), v.iter().fold(255f32, |a, b| a.min(*b))); let d = a - b;
+        if d < 26.0 { return 0x8e8e97; }
+        let h = (if a == v[0] { ((v[1] - v[2]) / d).rem_euclid(6.0) } else if a == v[1] { (v[2] - v[0]) / d + 2.0 } else { (v[0] - v[1]) / d + 4.0 }) * 3.0;
+        let h = h.round().rem_euclid(18.0) / 3.0;
+        de(std::array::from_fn(|k| { let q = (h + [5.0, 3.0, 1.0][k]).rem_euclid(6.0); 226.0 * (1.0 - 0.6 * q.min(4.0 - q).clamp(0.0, 1.0)) }))
+    });
+    let mut s = SEGUE.lock().unwrap(); let m = *s != c; *s = c; m
+}
+/// Estilo dos icones que vale agora: o escolhido, ou a cor da musica ou do papel.
+pub fn em_uso(c: &Cfg) -> String { if c.s("tema_segue", "nada") != "nada" && c.b("tema_segue_icones", true) { if let Some(x) = *SEGUE.lock().unwrap() { return format!("#{x:06x}"); } } c.s("tema_icones", "iOS") }
+pub fn tema(n: &str) -> (&'static str, u32, &'static str) { if let Some(c) = n.strip_prefix('#').and_then(|h| u32::from_str_radix(h, 16).ok()) { return ("solido", c, "auto"); } let t = TEMAS.iter().find(|t| t.0 == n).unwrap_or(&TEMAS[0]); (t.1, t.2, t.3) }
 const W: u32 = 0xffffff;
 fn rgb(c: u32) -> [f32; 3] { [(c >> 16 & 255) as f32, (c >> 8 & 255) as f32, (c & 255) as f32] }
 fn de(v: [f32; 3]) -> u32 { v.iter().fold(0, |a, x| a << 8 | x.round().clamp(0.0, 255.0) as u32) }
@@ -82,11 +96,13 @@ fn ladrilho(u: &mut Ui, tm: (f32, (f32, f32, f32)), c1: Cor, c2: Cor, sombra: bo
         u.fixo = fx;
     })
 }
+/// Copia do icone verdadeiro do programa, para nao tirar dele a cada troca de cor.
+fn bruto(e: &str, lnk: &str) -> PathBuf { let q = if e.is_empty() || lnk.starts_with("shell:") || lnk.to_lowercase().ends_with(".url") { lnk } else { e }; let h = std::fs::metadata(q).and_then(|m| m.modified()).ok().and_then(|m| m.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs()); dados().join("icones").join(format!("b{:016x}.png", id(&format!("{}|{h}", q.to_lowercase())))) }
 #[derive(Default)] pub struct Tiles { feitos: HashMap<String, PathBuf> }
 impl Tiles {
     /// PNG pronto do programa. `tema` fixo ignora as trocas da pagina Icones.
     pub fn icone(&mut self, u: &mut Ui, cfg: &Cfg, e: &str, nome: &str, lnk: &str, tema_: Option<&str>) -> PathBuf {
-        let nt = tema_.map(|t| t.to_string()).unwrap_or_else(|| cfg.s("tema_icones", "iOS"));
+        let nt = tema_.map(|t| t.to_string()).unwrap_or_else(|| em_uso(cfg));
         let (est, tin, _) = tema(&nt);
         let troca = if tema_.is_none() { cfg.v.get("icones").and_then(|v| v.get((if lnk.is_empty() { e } else { lnk }).to_lowercase())).cloned().unwrap_or(Value::Null) } else { Value::Null };
         let hora = if e.is_empty() || e.starts_with(':') { 0 } else { std::fs::metadata(e).and_then(|m| m.modified()).ok().and_then(|m| m.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs()) };
@@ -101,7 +117,7 @@ impl Tiles {
     }
     /// O mesmo desenho em 256 pontos, para a area de trabalho. `f` e o icone verdadeiro do atalho.
     pub fn grande(&self, u: &mut Ui, cfg: &Cfg, e: &str, nome: &str, lnk: &str, f: Option<Foto>) -> Option<Vec<u8>> {
-        let (est, tin, _) = tema(&cfg.s("tema_icones", "iOS"));
+        let (est, tin, _) = tema(&em_uso(cfg));
         let troca = cfg.v.get("icones").and_then(|v| v.get((if lnk.is_empty() { e } else { lnk }).to_lowercase())).cloned().unwrap_or(Value::Null);
         self.fazer(u, (256.0, MESA), f, e, nome, lnk, est, tin, &troca)
     }
@@ -152,7 +168,9 @@ impl Tiles {
             let (a, z, ink, som) = cores(est, tin, c1, c2, if e == ":lixeira" { 0x5f6673 } else if luz(c1) > 0.9 { 0x3a3d45 } else { W });
             return ladrilho(u, tm, a, z, som, false, |u, q| u.ico(q.x + q.w / 2.0, q.y + q.h / 2.0, q.w * 0.58, s, Cor(ink, 1.0)));
         }
-        let f = if let Some(a) = img { u.abrir_pontos(Some(a), &[]) } else if pronta.is_some() { pronta } else if lnk.starts_with("shell:") || lnk.to_lowercase().ends_with(".url") { win::desenho_de(lnk).or_else(|| win::icone_arquivo(lnk)) } else if e.is_empty() { win::icone_arquivo(lnk) } else { win::icone(e, 256).or_else(|| win::icone_arquivo(if lnk.is_empty() { e } else { lnk })) };
+        let bruto = (img.is_none() && pronta.is_none()).then(|| bruto(e, lnk));
+        let f = if let Some(a) = img { u.abrir_pontos(Some(a), &[]) } else if pronta.is_some() { pronta } else if let Some(g) = bruto.as_ref().filter(|g| g.exists()).and_then(|g| u.abrir_pontos(Some(&g.to_string_lossy()), &[])) { Some(g) } else if lnk.starts_with("shell:") || lnk.to_lowercase().ends_with(".url") { win::desenho_de(lnk).or_else(|| win::icone_arquivo(lnk)) } else if e.is_empty() { win::icone_arquivo(lnk) } else { win::icone(e, 256).or_else(|| win::icone_arquivo(if lnk.is_empty() { e } else { lnk })) };
+        if let (Some(g), Some(f)) = (&bruto, &f) { if !g.exists() { if let Some(p) = u.png(&f.px, f.w as u32, f.h as u32) { let _ = std::fs::write(g, p); } } } // trocar a cor depois nao precisa abrir o programa de novo
         let Some((f, (cx, cheio, lum))) = f.and_then(|f| caixa(&f).map(|c| (f, c))) else {
             let (a, z, ink, som) = cores(est, tin, 0x8a93a6, 0x565e70, W);
             let l = nome.chars().chain(b.chars()).next().unwrap_or('?').to_uppercase().to_string();

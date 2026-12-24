@@ -23,7 +23,23 @@ pub fn anotar(s: &str) { use std::io::Write; let p = crate::ajustes::dados().joi
 #[derive(Clone, PartialEq, Debug)] pub struct Aj { pub seg: f64, pub alt: u32, pub fps: u32, pub mbps: u32, pub som: bool, pub mic: bool, pub vol: f32, pub vol_mic: f32, pub cursor: bool, pub jogos: bool }
 pub fn aj(c: &Value) -> Aj { Aj { seg: regras::n(c, "gr_seg", 30).clamp(5, 600) as f64, alt: regras::n(c, "gr_alt", 0).clamp(0, 4320) as u32, fps: regras::n(c, "gr_fps", 60).clamp(15, 144) as u32, mbps: regras::n(c, "gr_mbps", 0).clamp(0, 150) as u32, som: c["gr_som"] != false, mic: c["gr_mic"] == true, vol: regras::n(c, "gr_vol", 100) as f32 / 100.0, vol_mic: regras::n(c, "gr_vol_mic", 100) as f32 / 100.0, cursor: c["gr_cursor"] != false, jogos: c["gr_quando"] == "jogos" } }
 /// Taxa em bits por segundo. No automatico, a mesma faixa que o Medal usa em qualidade alta.
-pub fn taxa(a: &Aj, w: u32, h: u32) -> u32 { if a.mbps > 0 { a.mbps * 1_000_000 } else { (w as f64 * h as f64 * a.fps as f64 * 0.16).clamp(4e6, 80e6) as u32 } }
+pub fn taxa(a: &Aj, w: u32, h: u32) -> u32 { if a.mbps > 0 { a.mbps * 1_000_000 } else {
+    // 60 quadros e a referencia: dobrar os quadros nao pede o dobro, porque um e quase igual ao outro. E o que fica na memoria tem teto
+    let b = w as f64 * h as f64 * 60.0 * 0.16 * (a.fps as f64 / 60.0).powf(0.6);
+    b.clamp(4e6, 80e6).min((MEM as f64 * 8.0 * 1048576.0 / a.seg).max(8e6)) as u32
+} }
+/// Teto de memoria do replay no modo automatico, em MB.
+pub const MEM: u32 = 220;
+/// Programa que e um jogo: pasta das lojas, ou um dos mais conhecidos.
+fn navegador(e: &str) -> bool { ["chrome", "brave", "msedge", "firefox", "opera", "vivaldi", "discord", "spotify", "vlc", "mpc-hc64", "claude", "code"].contains(&win::base(e).as_str()) }
+fn jogo(e: &str) -> bool {
+    let e = e.to_lowercase();
+    let b = win::base(&e);
+    const FORA: [&str; 9] = ["steam", "steamwebhelper", "epicgameslauncher", "riotclientux", "riotclientservices", "wallpaper32", "wallpaper64", "ui32", "launcher"];
+    if FORA.contains(&b.as_str()) { return false; }
+    [r"\steamapps\common\", r"\epic games\", r"\riot games\", r"\rockstar games\", r"\ubisoft game launcher\games", r"\gog games\", r"\ea games\", r"\xboxgames\", r"\roblox\versions\"].iter().any(|p| e.contains(p)) && !e.contains("wallpaper_engine")
+        || ["robloxplayerbeta", "fivem", "gta5", "javaw", "minecraft.windows", "cs2", "valorant-win64-shipping", "league of legends", "fortniteclient-win64-shipping", "osu!"].contains(&b.as_str()) || b.starts_with("fivem_")
+}
 
 pub enum Dado { Video(Pac), Som(Pac) }
 
@@ -497,13 +513,13 @@ fn toque(bom: bool) {
     #[allow(static_mut_refs)] unsafe { let _ = PlaySoundW(None, None, SND_ASYNC); W = o; let _ = PlaySoundW(windows::core::PCWSTR(W.as_ptr() as *const u16), None, SND_MEMORY | SND_ASYNC | SND_NODEFAULT); }
 }
 trait I16 { fn to_i16(self) -> i16; } impl I16 for f32 { fn to_i16(self) -> i16 { self as i16 } }
-fn recado(s: &str) { let _ = std::fs::write(crate::ajustes::dados().join("recado.txt"), s); }
+fn recado(bom: bool, s: &str) { crate::fundo::eu(&["--clipe-aviso", if bom { "bom" } else { "ruim" }, s]); }
 fn salvar(c: Value, seg: f64) {
     if SALVANDO.swap(1, Relaxed) != 0 { return; }
     let ag = agora();
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_millis(180)); // o som dos ultimos instantes ainda esta chegando
-        let (f, v, s, fps) = { let a = ANEL.lock().unwrap(); match &*a { Some(a) if a.ficha.is_some() => (a.ficha.clone().unwrap(), a.v.iter().cloned().collect::<Vec<_>>(), a.s.iter().cloned().collect::<Vec<_>>(), a.fps), _ => { drop(a); SALVANDO.store(0, Relaxed); toque(false); return recado("Ainda não há nada gravado"); } } };
+        let (f, v, s, fps) = { let a = ANEL.lock().unwrap(); match &*a { Some(a) if a.ficha.is_some() => (a.ficha.clone().unwrap(), a.v.iter().cloned().collect::<Vec<_>>(), a.s.iter().cloned().collect::<Vec<_>>(), a.fps), _ => { drop(a); SALVANDO.store(0, Relaxed); toque(false); return recado(false, "Ainda não há nada guardado\nO replay começa quando o jogo abre"); } } };
         let v: Vec<Pac> = v.into_iter().filter(|p| p.t <= ag).collect();
         let s: Vec<Pac> = s.into_iter().filter(|p| p.t <= ag).collect();
         let nome = limpo(&NOME.lock().unwrap());
@@ -513,14 +529,30 @@ fn salvar(c: Value, seg: f64) {
         let r = mp4::salvar(&arq, f, &v, &s, ag - seg, fps);
         SALVANDO.store(0, Relaxed);
         match r {
-            Ok(t) => { anotar(&format!("clipe de {t:.1} s em {:.0} ms: {}", (agora() - ag) * 1000.0 - 180.0, arq.display())); if c["gr_bip"] != false { toque(true); } recado(&format!("Clipe salvo: {t:.0} s de {nome}")); }
-            Err(e) => { anotar(&format!("clipe nao salvou: {e}")); let _ = std::fs::remove_file(&arq); toque(false); recado("O clipe não salvou"); }
+            Ok(t) => { anotar(&format!("clipe de {t:.1} s em {:.0} ms: {}", (agora() - ag) * 1000.0 - 180.0, arq.display())); if c["gr_bip"] != false { toque(true); } recado(true, &format!("Clipe salvo\n{t:.0} s de {nome}")); }
+            Err(e) => { anotar(&format!("clipe nao salvou: {e}")); let _ = std::fs::remove_file(&arq); toque(false); recado(false, "O clipe não salvou\nVeja se há espaço no disco"); }
         }
     });
 }
+/// A parte de dentro da janela do jogo, na tela. `None` quando ela ja e a tela toda.
+fn area_do(h: HWND) -> Option<[i32; 4]> {
+    use windows::Win32::Graphics::Gdi::*;
+    unsafe {
+        let mut c = RECT::default();
+        GetClientRect(h, &mut c).ok()?;
+        let mut p = POINT::default();
+        let _ = ClientToScreen(h, &mut p);
+        let mut mi = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+        if !GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mut mi).as_bool() { return None; }
+        let m = mi.rcMonitor;
+        let (x, y, d, b) = (p.x.max(m.left), p.y.max(m.top), (p.x + c.right).min(m.right), (p.y + c.bottom).min(m.bottom));
+        let (w, a) = ((d - x) & !1, (b - y) & !1);
+        if w < 320 || a < 240 || w >= m.right - m.left - 2 && a >= m.bottom - m.top - 2 { None } else { Some([x, y, w, a]) }
+    }
+}
 fn mandar(m: u32) -> bool { unsafe { FindWindowW(w!("VisualCleanClipes"), None).is_ok_and(|h| !h.is_invalid() && PostMessageW(Some(h), WM_APP + m, WPARAM(0), LPARAM(0)).is_ok()) } }
 /// A tecla de clipar.
-pub fn clipar() { if !mandar(1) { recado(if regras::ler()["gr_on"] == true { "O gravador de clipes está abrindo" } else { "Ligue os clipes em Clipes, no Gustavo Customizer" }); } }
+pub fn clipar() { if !mandar(1) { if regras::ler()["gr_on"] == true { ligar(); recado(false, "O replay estava fechado\nAbri de novo. Tente em alguns segundos"); } else { recado(false, "O replay está desligado\nLigue no painel de captura"); } } }
 pub fn ligar() { if !rodando() { crate::fundo::eu(&["--clipes"]); } }
 pub fn rodando() -> bool { unsafe { FindWindowW(w!("VisualCleanClipes"), None).is_ok_and(|h| !h.is_invalid()) } }
 extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT { if m == WM_APP + 1 { let c = regras::ler(); let s = aj(&c).seg; salvar(c, s); return LRESULT(0); } if m == WM_DISPLAYCHANGE { TROCOU.store(true, Relaxed); } unsafe { DefWindowProcW(h, m, wp, lp) } }
@@ -544,6 +576,8 @@ pub fn abrir() {
         let mut m = MSG::default();
         let (mut fio, mut vivo): (Option<std::thread::JoinHandle<()>>, Arc<AtomicBool>) = (None, Arc::new(AtomicBool::new(false)));
         let (mut usado, mut volta, mut quieto, mut falhas, mut espera): (Option<Aj>, u32, u32, u32, f64) = (None, 0, 0, 0, 0.0);
+        // em jogo, so o pedaco da tela que e dele; fora, a tela inteira
+        let (mut onde, mut novo, mut firme): (Option<[i32; 4]>, Option<[i32; 4]>, u32) = (None, None, 0);
         static ERRO: Mutex<Option<String>> = Mutex::new(None);
         loop {
             while PeekMessageW(&mut m, None, 0, 0, PM_REMOVE).as_bool() { DispatchMessageW(&m); }
@@ -557,9 +591,16 @@ pub fn abrir() {
             let nosso = f.is_invalid() || win::pid(f) == std::process::id() || win::da_mesa(f) || regras::classe(f).starts_with("VisualClean");
             if !nosso { let e = win::exe(f); let n = win::nome_app(&e); if !n.is_empty() { *NOME.lock().unwrap() = n; } }
             let cheia = !nosso && win::tela_cheia();
-            quieto = if cheia { 0 } else { quieto + 1 };
-            let quer = (!a.jogos || quieto < 12) && agora() > espera;
-            let mudou = usado.as_ref().is_some_and(|u| *u != a) || TROCOU.swap(false, Relaxed);
+            let joga = !nosso && !win::minimizada(f) && (cheia && !navegador(&win::exe(f)) || jogo(&win::exe(f)));
+            quieto = if joga { 0 } else { quieto.saturating_add(1) };
+            let quer = (!a.jogos || quieto < 20) && agora() > espera; // 10 s de tolerancia para um Alt+Tab
+            // saiu do jogo e nao clipou: devolve a memoria depois de 40 s
+            if a.jogos && quieto > 100 && fio.is_none() && SALVANDO.load(Relaxed) == 0 { let mut g = ANEL.lock().unwrap(); if g.is_some() { *g = None; usado = None; dizer_estado(json!({"grava": false, "seg": 0, "mb": 0})); let _ = windows::Win32::System::ProcessStatus::K32EmptyWorkingSet(GetCurrentProcess()); } }
+            let quero = if joga { area_do(f) } else if quieto > 20 { None } else { novo };
+            if quero != novo { novo = quero; firme = 0; } else { firme += 1; }
+            let trocou = novo != onde && firme >= 3;
+            if trocou { onde = novo; }
+            let mudou = trocou && fio.is_some() || usado.as_ref().is_some_and(|u| *u != a) || TROCOU.swap(false, Relaxed);
             let morreu = fio.as_ref().is_some_and(|f| f.is_finished());
             if (mudou || !quer || morreu) && fio.is_some() {
                 vivo.store(false, Relaxed);
@@ -571,14 +612,15 @@ pub fn abrir() {
                 vivo = Arc::new(AtomicBool::new(true));
                 *ANEL.lock().unwrap() = Some(Anel { fps: a.fps as f64, ..Default::default() });
                 usado = Some(a.clone());
+                let area = onde;
                 let q = if nosso { win::principal() } else { win::retangulo(f) };
                 let (px, py, v) = ((q.left + q.right) / 2, (q.top + q.bottom) / 2, vivo.clone());
                 fio = Some(std::thread::spawn(move || {
-                    let r = rodar(px, py, None, &a, &relogio, &v, &mut |f| if let Some(x) = &mut *ANEL.lock().unwrap() { x.ficha = Some(f); }, &mut |d| if let Some(x) = &mut *ANEL.lock().unwrap() { x.por(d, a.seg); });
+                    let r = rodar(px, py, area, &a, &relogio, &v, &mut |f| if let Some(x) = &mut *ANEL.lock().unwrap() { x.ficha = Some(f); }, &mut |d| if let Some(x) = &mut *ANEL.lock().unwrap() { x.por(d, a.seg); });
                     if let Fim::Erro(e) = r { *ERRO.lock().unwrap() = Some(e); }
                 }));
             }
-            if volta % 4 == 0 { let g = ANEL.lock().unwrap(); if let Some(x) = &*g { if let (Some(p), Some(u)) = (x.v.front(), x.v.back()) { let b: usize = x.v.iter().chain(&x.s).map(|p| p.d.len()).sum(); if falhas < 3 { dizer_estado(json!({"seg": (u.t - p.t).round(), "mb": b >> 20, "nome": *NOME.lock().unwrap(), "grava": fio.is_some()})); } } } }
+            if volta % 4 == 0 { let g = ANEL.lock().unwrap(); if let Some(x) = &*g { if let (Some(p), Some(u)) = (x.v.front(), x.v.back()) { let b: usize = x.v.iter().chain(&x.s).map(|p| p.d.len()).sum(); if falhas < 3 { dizer_estado(json!({"seg": (u.t - p.t).round(), "mb": b >> 20, "nome": *NOME.lock().unwrap(), "jogo": quieto < 20, "grava": fio.is_some()})); } } } }
             if volta % 600 == 0 { let (q, p, us) = (CONTA.quadros.swap(0, Relaxed), CONTA.perdidos.swap(0, Relaxed), CONTA.us.swap(0, Relaxed)); if q > 0 { anotar(&format!("5 min: {q} quadros, {p} perdidos, {:.2} ms de processador por quadro", us as f64 / q as f64 / 1000.0)); } }
         }
         vivo.store(false, Relaxed);

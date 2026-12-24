@@ -20,7 +20,6 @@ pub const TEMAS: &[Tema] = &[
     Tema { nome: "Mono", fundo: 0x0b0b0c, texto: 0xe4e4e7, cursor: 0xffffff, c: [0x1b1b1d, 0xc9c9ce, 0xa9a9af, 0xdedee2, 0x8e8e94, 0xb9b9bf, 0x9d9da3, 0xd0d0d5, 0x55555a, 0xe2e2e6, 0xc3c3c8, 0xf0f0f3, 0xa8a8ae, 0xd2d2d7, 0xb7b7bd, 0xffffff] },
     Tema { nome: "Papel", fundo: 0xfaf8f3, texto: 0x2b2a27, cursor: 0xd2603a, c: [0x2b2a27, 0xc0392b, 0x3b7d3a, 0xa66d00, 0x2867b2, 0x8a4bab, 0x1e7f86, 0xd9d5cb, 0x7b776d, 0xd9574a, 0x559a53, 0xc08a1e, 0x4a86cd, 0xa56cc4, 0x3f9ba1, 0xfffdf8] },
 ];
-pub const RAYCAST: &str = "winget install Raycast.Raycast";
 /// nome, explicacao, comando, precisa de administrador
 pub const KIT: &[(&str, &str, &str, bool)] = &[
     ("Testar a internet", "10 pings no 1.1.1.1", "ping -n 10 1.1.1.1", false),
@@ -30,13 +29,11 @@ pub const KIT: &[(&str, &str, &str, bool)] = &[
     ("Dados do PC", "Windows, memória e placa-mãe", "systeminfo", false),
     ("Saúde dos discos", "Modelo, tipo e estado", "powershell -NoProfile -Command \"Get-PhysicalDisk | Format-Table FriendlyName, MediaType, HealthStatus\"", false),
     ("Programas para atualizar", "Só mostra a lista", "winget upgrade", false),
-    ("Instalar o Raycast", "A busca que abre com Alt+Espaço", RAYCAST, false),
     ("Reiniciar o Explorador", "Quando a área de trabalho trava", "taskkill /f /im explorer.exe & start explorer.exe", false),
     ("Verificar o Windows", "sfc /scannow, demora uns minutos", "sfc /scannow", true),
     ("Reparar o Windows", "DISM, use se o de cima achar erro", "DISM /Online /Cleanup-Image /RestoreHealth", true),
 ];
 
-pub fn tem_winget() -> bool { local().join(r"Microsoft\WindowsApps\winget.exe").symlink_metadata().is_ok() }
 fn local() -> PathBuf { PathBuf::from(std::env::var("LOCALAPPDATA").unwrap_or_default()) }
 /// O settings.json do Windows Terminal, se ele existir.
 fn arquivo() -> Option<PathBuf> {

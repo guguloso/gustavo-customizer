@@ -129,7 +129,7 @@ pub fn depois(c: &mut Casca, n: &str) {
         "print" => acao("print"), "gravar" => acao("gravar"),
         "calc" => { acoes::abrir("calc.exe", ""); }
         "baixados" => { acoes::abrir("explorer.exe", "shell:Downloads"); }
-        "aparencia" => c.app("--aparencia"),
+        "aparencia" => c.pagina("aparencia"),
         _ => c.fazer(n), // rede, tarefas, ajustes, bloquear, energia
     }
 }
@@ -138,8 +138,9 @@ pub struct Tela<'a> { pub mu: Option<(&'a midia::Faixa, &'a str, Option<&'a wind
 pub fn pintar(u: &mut Ui, t: &Tela, w: f32, h: f32) {
     let q = r(8.0, 8.0, w - 16.0, h - 16.0);
     for k in 0..8 { let k = k as f32; u.ret(r(q.x - k, q.y - k * 0.6, q.w + 2.0 * k, q.h + 2.0 * k), 26.0 + k, Cor(1, 0.027)); }
-    if let Some(b) = t.fundo { let p = u.tinta_foto(b, q, 1.0); u.ret_com(q, 26.0, p.as_ref()); }
-    u.ret(q, 26.0, Cor(if claro() { 0xf2f2f6 } else { 0x16161a }, if t.fundo.is_some() { 0.62 } else { 0.96 }));
+    if let Some(b) = t.fundo { let p = u.tinta_foto(b, q, 1.0); u.ret_com(q, 26.0 * estilo().canto, p.as_ref()); }
+    let es = estilo();
+    u.ret(q, 26.0 * es.canto, Cor(es.painel.unwrap_or(if claro() { 0xf2f2f6 } else { 0x16161a }), es.opac.unwrap_or(if t.fundo.is_some() { 0.62 } else { 0.96 })));
     if let (Some(c), false) = (t.tinta, claro()) { u.ret(q, 26.0, Cor(c, 0.12)); }
     u.borda(q, 26.0, Cor(BR, 0.16), 1.0);
     let ac = acento();

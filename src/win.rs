@@ -54,6 +54,38 @@ pub fn reservar_topo(h: HWND, q: RECT, alt: i32) {
     d.rc.bottom = d.rc.top + alt;
     abm(ABM_SETPOS, &mut d);
 }
+/// O Windows as vezes perde ou ignora a reserva: confere a area util e as janelas maximizadas, e acerta o que ficou por baixo da barra. Devolve se mexeu em algo.
+/// Uma janela que insiste em voltar e deixada em paz depois de tres tentativas. `avisa` conta a mudanca aos outros programas: o Explorador responde mostrando a barra de tarefas de novo, entao em silencio.
+pub fn segurar_topo(q: RECT, alt: i32, avisa: bool) -> Option<String> {
+    static TENTEI: Mutex<Vec<(isize, u8)>> = Mutex::new(vec![]);
+    struct D { q: RECT, f: i32, n: Vec<String> }
+    unsafe extern "system" fn cada(h: HWND, l: LPARAM) -> BOOL {
+        let d = &mut *(l.0 as *mut D);
+        if !IsZoomed(h).as_bool() || minimizada(h) || !tampa(h) || estilo(h) & WS_THICKFRAME.0 == 0 || IsHungAppWindow(h).as_bool() { return true.into(); }
+        let r = retangulo(h);
+        let (cx, cy, q, f) = ((r.left + r.right) / 2, (r.top + r.bottom) / 2, d.q, d.f);
+        if cx < q.left || cx >= q.right || cy < q.top || cy >= q.bottom { return true.into(); } // outro monitor
+        let mut t = TENTEI.lock().unwrap();
+        let id = h.0 as isize;
+        if r.top >= q.top - f - 4 || r.right - r.left < q.right - q.left - 8 { t.retain(|x| x.0 != id); return true.into(); }
+        if t.len() > 200 { t.clear(); }
+        let k = match t.iter().position(|x| x.0 == id) { Some(k) => k, None => { t.push((id, 0)); t.len() - 1 } };
+        if t[k].1 >= 3 { return true.into(); }
+        t[k].1 += 1;
+        d.n.push(format!("{} estava em {}", base(&exe(h)), r.top));
+        let _ = SetWindowPos(h, None, q.left - f, q.top - f, q.right - q.left + 2 * f, q.bottom - q.top + 2 * f, SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
+        true.into()
+    }
+    unsafe {
+        let mut a = area_util();
+        let mut o = vec![];
+        if a.top < q.top + alt - 1 { o.push(format!("a área começava em {}", a.top)); a.top = q.top + alt; let _ = SystemParametersInfoW(SPI_SETWORKAREA, 0, Some(&mut a as *mut _ as *mut _), if avisa { SPIF_SENDCHANGE } else { SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0) }); }
+        let mut d = D { q: a, f: GetSystemMetrics(SM_CXSIZEFRAME) + GetSystemMetrics(SM_CXPADDEDBORDER), n: vec![] };
+        let _ = EnumWindows(Some(cada), LPARAM(&mut d as *mut _ as isize));
+        o.extend(d.n);
+        (!o.is_empty()).then(|| o.join(", "))
+    }
+}
 pub fn liberar_topo(h: HWND) { abm(ABM_REMOVE, &mut abd(Some(h))); }
 pub fn area_util() -> RECT { let mut r = RECT::default(); unsafe { let _ = SystemParametersInfoW(SPI_GETWORKAREA, 0, Some(&mut r as *mut _ as *mut _), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0)); } r }
 
@@ -139,15 +171,28 @@ pub fn retangulo(h: HWND) -> RECT { let mut r = RECT::default(); unsafe { let _ 
 pub fn moldura(h: HWND) -> RECT { let mut r = RECT::default(); if unsafe { DwmGetWindowAttribute(h, DWMWA_EXTENDED_FRAME_BOUNDS, &mut r as *mut _ as *mut _, 16) }.is_err() || r.right <= r.left { return retangulo(h); } r }
 pub fn sumida(h: HWND) -> bool { !visivel(h) || oculta(h) }
 pub fn principal() -> RECT { unsafe { let mut m = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() }; let _ = GetMonitorInfoW(MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY), &mut m); m.rcMonitor } }
+/// Janela que de fato aparece na frente: fora as escondidas pelo Windows, as invisiveis e as que so deixam o mouse passar.
+pub fn tampa(h: HWND) -> bool { !h.is_invalid() && visivel(h) && !minimizada(h) && !oculta(h) && !da_mesa(h) && pid(h) != std::process::id() && !classe(h).starts_with("VisualClean") && ex(h) & (WS_EX_TRANSPARENT.0 | WS_EX_NOACTIVATE.0) == 0 && camada(h) != Some(0) }
 pub fn tela_cheia() -> bool {
     let h = frente();
-    if h.is_invalid() || da_mesa(h) || classe(h).starts_with("VisualClean") || pid(h) == std::process::id() { return false; }
+    if !tampa(h) { return false; }
+    if unsafe { IsZoomed(h) }.as_bool() && estilo(h) & WS_THICKFRAME.0 != 0 { return false; } // maximizada nao e tela cheia, mesmo que a barra ainda nao tenha reservado o lugar dela
     unsafe {
         let mut m = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
         if !GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTOPRIMARY), &mut m).as_bool() || m.dwFlags & 1 == 0 { return false; }
         let (a, r) = (retangulo(h), m.rcMonitor);
         a.left <= r.left + 1 && a.top <= r.top + 1 && a.right >= r.right - 1 && a.bottom >= r.bottom - 1
     }
+}
+/// Painel de outro programa colado no alto da tela (o da AMD, o da NVIDIA, o do Discord): a barra taparia o topo dele.
+/// O nosso painel de captura esta aberto?
+pub fn captura_aberta() -> bool { unsafe { FindWindowW(w!("VisualCleanCasca"), w!("PainelCaptura")).is_ok_and(|h| !h.is_invalid() && visivel(h)) } }
+pub fn painel_no_alto() -> bool {
+    if captura_aberta() { return true; }
+    let h = frente();
+    if !tampa(h) || estilo(h) & WS_THICKFRAME.0 != 0 && estilo(h) & WS_CAPTION.0 == WS_CAPTION.0 { return false; }
+    let (q, t) = (moldura(h), principal());
+    q.top <= t.top + 2 && q.bottom - q.top > (t.bottom - t.top) / 3 && q.right > t.left && q.left < t.right && q.right - q.left > 120
 }
 pub fn no_topo(h: HWND) { unsafe { let _ = SetWindowPos(h, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); } }
 pub fn abaixo_de(h: HWND, cima: HWND) {
@@ -158,6 +203,8 @@ pub fn abaixo_de(h: HWND, cima: HWND) {
     }
 }
 pub fn trazer(h: HWND) { unsafe { if IsIconic(h).as_bool() { let _ = ShowWindow(h, SW_RESTORE); } let _ = SetForegroundWindow(h); } }
+/// Traz uma janela nossa e da o teclado a ela, mesmo quando o pedido nao veio de um clique nela.
+pub fn focar(h: HWND) { unsafe { if SetForegroundWindow(h).as_bool() && frente() == h { return; } keybd_event(0xe8, 0, KEYBD_EVENT_FLAGS(0), 0); keybd_event(0xe8, 0, KEYEVENTF_KEYUP, 0); let _ = SetForegroundWindow(h); } }
 /// Clique no dock: qual janela vem agora, ou `None` para minimizar a unica.
 pub fn proxima(hs: &[isize]) -> Option<HWND> { let f = frente().0 as isize; match hs.iter().position(|h| *h == f) { Some(_) if hs.len() == 1 => None, Some(i) => Some(HWND(hs[(i + 1) % hs.len()] as *mut _)), None => Some(HWND(hs[0] as *mut _)) } }
 pub fn minimizar(h: HWND) { unsafe { let _ = ShowWindow(h, SW_MINIMIZE); } }

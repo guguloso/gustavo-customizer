@@ -1,6 +1,6 @@
 //! Animacoes das janelas com o conteudo de verdade (abrir, fechar, minimizar e restaurar) e transparencia.
 //! Tudo em linhas proprias: a barra pode estar ocupada que a animacao nao engasga. As fotos ficam so na memoria.
-use crate::win::{self, Foto};
+use crate::{anima::{self, Anim}, win::{self, Foto}};
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 use std::sync::{mpsc::{channel, Sender}, Arc, Condvar, LazyLock, Mutex};
@@ -12,13 +12,12 @@ use windows::Win32::System::{LibraryLoader::GetModuleHandleW, Threading::*};
 use windows::Win32::UI::{Accessibility::*, WindowsAndMessaging::*};
 
 fn hw(h: isize) -> HWND { HWND(h as *mut _) }
-pub fn suave(t: f32) -> f32 { let t = t.clamp(0.0, 1.0); t * t * (3.0 - 2.0 * t) }
 fn larg(r: &RECT) -> i32 { r.right - r.left }
 fn alt(r: &RECT) -> i32 { r.bottom - r.top }
 
 /// Ajustes que valem agora, gravados pela barra.
-#[derive(Clone)] pub struct Aj { pub anim: bool, pub genio: bool, pub transp: bool, pub forca: i64 }
-pub static AJ: Mutex<Aj> = Mutex::new(Aj { anim: false, genio: true, transp: false, forca: 88 });
+#[derive(Clone)] pub struct Aj { pub anim: bool, pub transp: bool, pub forca: i64 }
+pub static AJ: Mutex<Aj> = Mutex::new(Aj { anim: false, transp: false, forca: 88 });
 pub static PAUSA: AtomicBool = AtomicBool::new(false);
 static VIVO: AtomicBool = AtomicBool::new(true);
 fn aj() -> Aj { AJ.lock().unwrap().clone() }
@@ -34,8 +33,7 @@ fn lugar(h: isize) -> RECT {
 }
 
 // palco: a janela transparente por onde a foto viaja ----------------------------
-#[derive(Clone, Copy, PartialEq)] enum Modo { Genio, GenioVolta, Escala, EscalaVolta, Fechar }
-struct Peca { m: Modo, f: Foto, jan: RECT, ico: RECT, ms: f32, fim: Option<Box<dyn FnOnce() + Send>> }
+struct Peca { a: Anim, volta: bool, f: Foto, jan: RECT, ico: RECT, fim: Option<Box<dyn FnOnce() + Send>> }
 struct Palco { tx: Sender<Peca>, ocupado: Arc<AtomicBool> }
 static PALCOS: LazyLock<Vec<Palco>> = LazyLock::new(|| (0..3).map(|_| {
     let (tx, rx) = channel::<Peca>();
@@ -56,51 +54,29 @@ fn encenar(p: Peca) -> bool { for x in PALCOS.iter() { if !x.ocupado.swap(true, 
 fn serve(r: &RECT) -> bool { let t = win::principal(); larg(r) > 200 && alt(r) > 120 && r.left < t.right && r.right > t.left && r.top < t.bottom && r.bottom > t.top }
 
 unsafe fn tocar(h: HWND, im: &mut crate::clipe::Imagem, mut p: Peca) {
-    let area = if p.m == Modo::Fechar { p.jan } else { RECT { left: p.jan.left.min(p.ico.left) - 4, top: p.jan.top.min(p.ico.top), right: p.jan.right.max(p.ico.right) + 4, bottom: p.jan.bottom.max(p.ico.bottom) + 4 } };
+    let qf = |r: &RECT| (r.left as f32, r.top as f32, larg(r) as f32, alt(r) as f32);
+    let ar = anima::area(&p.a, qf(&p.jan), qf(&p.ico));
+    let tela = win::principal(); // nada fora da tela precisa de desenho
+    let area = RECT { left: (ar.0.floor() as i32).max(tela.left.min(p.jan.left)), top: (ar.1.floor() as i32).max(tela.top.min(p.jan.top)), right: ((ar.0 + ar.2).ceil() as i32).min(tela.right.max(p.jan.right)), bottom: ((ar.1 + ar.3).ceil() as i32).min(tela.bottom.max(p.jan.bottom)) };
     let (w, a) = (larg(&area), alt(&area));
     if w <= 0 || a <= 0 || w > 16000 || a > 16000 { if let Some(f) = p.fim { f(); } return; }
     im.medir(w, a);
     if im.px.is_null() || (im.w, im.h) != (w, a) || p.f.px.len() < (p.f.w * p.f.h * 4) as usize { if let Some(f) = p.fim { f(); } return; } // sem memoria para a imagem
     let d = std::slice::from_raw_parts_mut(im.px as *mut u32, (w * a) as usize);
     let s: &[u32] = std::slice::from_raw_parts(p.f.px.as_ptr() as *const u32, (p.f.w * p.f.h) as usize);
-    let volta = matches!(p.m, Modo::GenioVolta | Modo::EscalaVolta);
+    let rel = |r: &RECT| ((r.left - area.left) as f32, (r.top - area.top) as f32, larg(r) as f32, alt(r) as f32);
+    let (j, i) = (rel(&p.jan), rel(&p.ico));
     let mut suja = (0, a); // linhas usadas no quadro anterior
     let t0 = Instant::now();
     let mut vis = false;
     loop {
-        let t = (t0.elapsed().as_secs_f32() * 1000.0 / p.ms).min(1.0);
+        let t = (t0.elapsed().as_secs_f32() * 1000.0 / p.a.ms.max(1.0)).min(1.0);
         let (de, ate) = (suja.0.clamp(0, a), suja.1.clamp(0, a)); // a janela pode acabar fora da area
         if ate > de { d[(de * w) as usize..(ate * w) as usize].fill(0); }
-        let op;
-        let q = if volta { 1.0 - t } else { t };
-        let rel = |r: &RECT| ((r.left - area.left) as f32, (r.top - area.top) as f32, larg(r) as f32, alt(r) as f32);
-        let (j, i) = (rel(&p.jan), rel(&p.ico));
-        match p.m {
-            Modo::Fechar | Modo::Escala | Modo::EscalaVolta => {
-                let (x, y, l, z);
-                if p.m == Modo::Fechar { let e = 1.0 - (1.0 - t).powi(3); let k = 1.0 - 0.08 * e; (l, z) = (j.2 * k, j.3 * k); (x, y) = (j.0 + (j.2 - l) / 2.0, j.1 + (j.3 - z) / 2.0); op = 1.0 - e; }
-                else { let e = suave(q).powf(0.9); let m = |a: f32, b: f32| a + (b - a) * e; (x, y, l, z) = (m(j.0, i.0), m(j.1, i.1), m(j.2, i.2), m(j.3, i.3)); op = 1.0 - ((q - 0.7) / 0.3).max(0.0).powi(2); }
-                suja = (((y as i32).max(0)).min(a), ((y + z).ceil() as i32 + 1).clamp(0, a));
-                for k in suja.0..suja.1 { let v = (k as f32 + 0.5 - y) / z; if (0.0..1.0).contains(&v) { linha(d, w, k, s, &p.f, v, x, l); } }
-            }
-            _ => {
-                // primeiro a base se estica e afina ate o icone; depois tudo escorre por esse funil
-                let (af, es) = (suave(q / 0.45), suave((q - 0.22) / 0.78).powf(1.15));
-                let (y0, fundo) = (j.1, i.1 + i.3 * 0.75);
-                let topo = y0 + (fundo - y0) * es;
-                let base = j.1 + j.3 + (fundo - j.1 - j.3) * af;
-                let curso = (i.1 - y0).max(1.0);
-                op = 1.0 - ((q - 0.86) / 0.14).max(0.0);
-                suja = ((topo as i32).clamp(0, a), (base.ceil() as i32).clamp(0, a));
-                let z = (base - topo).max(1.0);
-                for k in suja.0..suja.1 {
-                    let y = k as f32 + 0.5;
-                    let c = suave((y - y0) / curso) * af;
-                    let x = j.0 + (i.0 + i.2 * 0.1 - j.0) * c;
-                    linha(d, w, k, s, &p.f, ((y - topo) / z).clamp(0.0, 0.9999), x, j.2 + (i.2 * 0.8 - j.2) * c);
-                }
-            }
-        }
+        let c = anima::cena(&p.a, t, p.volta, j, i);
+        suja = ((c.y as i32).clamp(0, a), ((c.y + c.h).ceil() as i32 + 1).clamp(0, a));
+        for k in suja.0..suja.1 { let (v, x, l) = c.linha(k as f32 + 0.5); if (0.0..1.0).contains(&v) { linha(d, w, k, s, &p.f, v, x, l); } }
+        let op = c.op;
         let _ = UpdateLayeredWindow(h, None, Some(&POINT { x: area.left, y: area.top }), Some(&SIZE { cx: w, cy: a }), Some(im.dc), Some(&POINT::default()), COLORREF(0), Some(&BLENDFUNCTION { BlendOp: 0, BlendFlags: 0, SourceConstantAlpha: (op.clamp(0.0, 1.0) * 255.0) as u8, AlphaFormat: 1 }), ULW_ALPHA);
         if !vis { vis = true; let _ = ShowWindow(h, SW_SHOWNOACTIVATE); win::no_topo(h); }
         let mut m = MSG::default();
@@ -111,7 +87,7 @@ unsafe fn tocar(h: HWND, im: &mut crate::clipe::Imagem, mut p: Peca) {
         if q.elapsed().as_millis() < 2 { std::thread::sleep(Duration::from_millis(7)); }
     }
     if let Some(f) = p.fim.take() { f(); }
-    if volta { std::thread::sleep(Duration::from_millis(70)); } // a janela real ja esta por baixo
+    if p.volta { std::thread::sleep(Duration::from_millis(70)); } // a janela real ja esta por baixo
     let _ = ShowWindow(h, SW_HIDE);
 }
 /// Uma linha da foto, esticada para comecar em `x` com `l` de largura, com as bordas suaves.
@@ -204,13 +180,13 @@ fn frente(h: HWND) {
     let k = h.0 as isize;
     let normal = win::comum(h);
     let (antes, foto) = { let mut e = E.lock().unwrap(); let a = e.ultima; let p = e.fotos.iter().position(|x| x.0 == a).filter(|_| a != 0 && a != k && !(win::existe(hw(a)) && win::visivel(hw(a)))); (a, p.map(|p| e.fotos.remove(p))) };
-    if let (Some((_, r, f)), true) = (foto, ligada()) { if serve(&r) { encenar(Peca { m: Modo::Fechar, f, jan: r, ico: r, ms: 190.0, fim: None }); } } // a que estava na frente fechou
+    if let (Some((_, r, f)), true) = (foto, ligada()) { if serve(&r) { let a = anima::vale(2); if a.ms > 1.0 { encenar(Peca { volta: false, f, jan: r, ico: lugar(antes), a, fim: None }); } } } // a que estava na frente fechou
     if normal || win::da_mesa(h) { E.lock().unwrap().ultima = if normal { k } else { 0 }; }
     let _ = antes;
     if normal { AGORA.store(true, Relaxed); ver_transp(h, &win::exe(h)); }
 }
 /// Minimizou: a foto escorre para o icone.
-fn sugar(h: isize) { if let Some((r, f)) = foto_de(h).filter(|x| serve(&x.0)) { let g = aj().genio; encenar(Peca { m: if g { Modo::Genio } else { Modo::Escala }, f, jan: r, ico: lugar(h), ms: if g { 430.0 } else { 300.0 }, fim: None }); } }
+fn sugar(h: isize) { if let Some((r, f)) = foto_de(h).filter(|x| serve(&x.0)) { let a = anima::vale(0); if a.ms > 1.0 { encenar(Peca { volta: false, f, jan: r, ico: lugar(h), a, fim: None }); } } }
 
 /// Minimizada pelo dock: ja foi animada na hora, o aviso do Windows nao repete.
 static SUGOU: Mutex<Option<(isize, Instant)>> = Mutex::new(None);
@@ -223,9 +199,10 @@ pub fn alternar(hs: &[isize]) {
         let f = foto_de(k).filter(|x| ligada() && win::minimizada(h) && serve(&x.0));
         let Some((r, f)) = f else { return win::trazer(h) };
         if !E.lock().unwrap().voltando.insert(k) { return; }
-        let g = aj().genio;
+        let mut a = anima::vale(0); a.ms *= 0.88;
+        if a.ms < 2.0 { E.lock().unwrap().voltando.remove(&k); return win::trazer(h); }
         let fim = Box::new(move || { win::trazer(hw(k)); std::thread::spawn(move || { std::thread::sleep(Duration::from_millis(400)); E.lock().unwrap().voltando.remove(&k); }); });
-        if !encenar(Peca { m: if g { Modo::GenioVolta } else { Modo::EscalaVolta }, f, jan: r, ico: lugar(k), ms: if g { 380.0 } else { 270.0 }, fim: Some(fim) }) { E.lock().unwrap().voltando.remove(&k); win::trazer(h); }
+        if !encenar(Peca { a, volta: true, f, jan: r, ico: lugar(k), fim: Some(fim) }) { E.lock().unwrap().voltando.remove(&k); win::trazer(h); }
     });
 }
 
@@ -302,9 +279,10 @@ impl Nascer {
         if let Some((r, p)) = &f { guardar(self.h, *r, p.clone()); }
         let k = self.h;
         if let Some((r, p)) = if volta { foto_de(k) } else { f }.filter(|x| serve(&x.0)) {
-            let g = volta && aj().genio;
+            let a = anima::vale(if volta { 0 } else { 1 });
+            if a.ms < 2.0 { return; }
             let fim = Box::new(move || { if let Some(n) = E.lock().unwrap().nascendo.get(&k) { n.0.mostra.dar(); } });
-            if encenar(Peca { m: if g { Modo::GenioVolta } else { Modo::EscalaVolta }, f: p, jan: r, ico: lugar(k), ms: if g { 380.0 } else { 300.0 }, fim: Some(fim) }) { self.mostra.esperar(1200); return; }
+            if encenar(Peca { a, volta: true, f: p, jan: r, ico: lugar(k), fim: Some(fim) }) { self.mostra.esperar(1200); return; }
         }
         for k in 1..12 { win::alfa(h, v * (1.0 - (1.0 - k as f32 / 12.0).powi(3)), true); std::thread::sleep(Duration::from_millis(14)); } // nao deu para fotografar: so aparece aos poucos
     }

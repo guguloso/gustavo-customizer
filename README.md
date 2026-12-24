@@ -31,6 +31,18 @@ Windows 10 ou 11, 64 bits. Grátis e de código aberto.
 <td width="50%" valign="top"><img src="imagens/central.jpg" alt="Central de controle"><br><b>Central de controle</b><br>Música, volume, brilho, Bluetooth, silêncio e atalhos num clique.</td>
 <td width="50%" valign="top"><img src="imagens/loja.jpg" alt="Loja Rust"><br><b>Loja Rust</b><br>Só programas feitos em Rust, da página oficial de cada um.</td>
 </tr>
+<tr>
+<td width="50%" valign="top"><img src="imagens/busca.jpg" alt="Busca na tecla Windows"><br><b>Busca na tecla Windows</b><br>Apps, comandos, contas e internet, sem instalar mais nada.</td>
+<td width="50%" valign="top"><img src="imagens/tema-segue.jpg" alt="Cor que segue tudo"><br><b>Cor que segue tudo</b><br>Barra, dock, ícones e painéis combinam com a música ou com o papel.</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="imagens/captura.jpg" alt="Painel de captura"><br><b>Painel de captura</b><br><code>Ctrl</code> <code>Alt</code> <code>Z</code> por cima do jogo: replay, gravação, clipe e print.</td>
+<td width="50%" valign="top"><img src="imagens/programas.jpg" alt="Programas"><br><b>Programas</b><br>Tela cheia, lateral, menu, janela ou lista, em páginas do tamanho que você quiser.</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="imagens/plugins.jpg" alt="Plugins"><br><b>Plugins</b><br>Widgets na área de trabalho e itens na barra. <a href="PLUGINS.md">Como fazer</a>.</td>
+<td width="50%" valign="top"><img src="imagens/animacoes.jpg" alt="Animações"><br><b>Animações</b><br>15 prontas para minimizar, abrir e fechar, ou crie a sua.</td>
+</tr>
 </table>
 
 ## Instalar
@@ -49,7 +61,9 @@ O app avisa quando sai versão nova e pergunta antes de trocar.
 | `Ctrl` `Alt` `W` | Trocar o papel de parede |
 | `Print Screen` | Print de uma área |
 | `Ctrl` `Alt` `G` | Gravar a tela |
-| `F8` | Salvar um clipe, com os Clipes ligados |
+| `Ctrl` `Alt` `Z` | Painel de captura |
+| `Alt` `F10` | Salvar um clipe, com o replay ligado |
+| `Windows` ou `Alt` `Espaço` | Busca |
 
 ## Remover
 
@@ -83,7 +97,7 @@ Get-FileHash .\GustavoCustomizer-Setup.exe
 O resultado tem que ser:
 
 ```
-A0B0B06307CAE48BA9C2546B906F28B86ED80E22DEB173F4F950BD2B841F5585
+F48C008401E000E6C070B95DC4E0B85DF02AE2990420191B80662A4A94AC2309
 ```
 
 </details>
@@ -91,7 +105,9 @@ A0B0B06307CAE48BA9C2546B906F28B86ED80E22DEB173F4F950BD2B841F5585
 <details>
 <summary><b>O que vai para a internet</b></summary>
 
-- Letra da música: nome e artista, para lrclib.net
+- Letra da música: nome, artista e duração, para lrclib.net. Se não achar, também para NetEase, KuGou e lrcmux.dev. Dá para desligar cada um em **Letras**
+- Plugins: só falam com os sites escritos no próprio plugin, e você vê a lista antes de ligar
+- Busca: "Pesquisar" abre o Google só quando você escolhe
 - Clima: a cidade, para open-meteo.com
 - Descobrir: a sua busca, para os sites escolhidos
 - YouTube: só quando você cola um link de clipe. O app baixa o yt-dlp e o Deno da página oficial de cada um para fazer isso
@@ -125,6 +141,8 @@ O programa sai em `target/x86_64-pc-windows-gnu/release/GustavoCustomizer.exe`. 
 | `src/paginas.rs`, `ui.rs` | O app de configurações |
 | `src/central.rs`, `programas.rs`, `appinfo.rs` | Central de controle e aplicativos |
 | `src/pagina.rs` | Papéis de página web (WebView2) |
+| `src/busca.rs`, `painel.rs` | Busca e painel de captura |
+| `src/plugins.rs`, `anima.rs`, `letras.rs` | Plugins, animações e letras |
 | `src/clipador.rs`, `mp4.rs`, `tocador.rs` | Clipes |
 | `src/visual.rs`, `loja.rs`, `yt.rs` | Visuais, loja e YouTube |
 | `src/instala.rs`, `janelinha.rs`, `atualiza.rs` | Instalador e atualização |

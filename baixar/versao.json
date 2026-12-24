@@ -1,12 +1,13 @@
 {
- "versao": "5.2.3",
- "sha256": "a0b0b06307cae48ba9c2546b906f28b86ed80e22deb173f4f950bd2b841f5585",
- "tamanho": 6135808,
+ "versao": "5.5.3",
+ "sha256": "f48c008401e000e6c070b95dc4e0b85df02ae2990420191b80662a4a94ac2309",
+ "tamanho": 6871552,
  "novidades": [
-  "Central de controle nova: música, volume, brilho, Bluetooth e atalhos",
-  "Spotify: a letra não corre mais sozinha quando a música trava",
-  "Menu de aplicativos completo, com informações e desinstalar no botão direito",
-  "Papel de parede de página web sem abrir o Wallpaper Engine",
-  "CPU, RAM e avisos na barra de cima"
+  "Tecla Windows abre a busca nova: apps, comandos, contas e internet",
+  "Barra, dock, ícones e painéis seguem a cor da música ou do papel",
+  "Painel de captura no Ctrl + Alt + Z e avisos novos",
+  "Plugins com widgets, 15 animações de janela e a tela Programas em seis formatos",
+  "Letras de mais lugares, e quase tudo pode ser personalizado",
+  "Avisos do Windows sem quedas e barra que não some mais"
  ]
 }

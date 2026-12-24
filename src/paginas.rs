@@ -7,6 +7,8 @@ pub mod musicas_pg;
 pub mod clipes_pg;
 #[path = "visuais_pg.rs"]
 pub mod visuais_pg;
+#[path = "estilo_pg.rs"]
+pub mod estilo_pg;
 use crate::ajustes::{self, achar, Aj, Depois, Rec, LISTA};
 use crate::{apps, barra, captura, energia, fundo, ic, regras, sons, terminal, memoria, msi, papel, pc::Pc, reg, ui::*, Correio, Msg};
 use serde_json::{json, Value};
@@ -16,11 +18,11 @@ use windows::Win32::Foundation::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub enum Pg { Inicio, Papel, Descobrir, Icones, Dock, Barra, Ilha, Janelas, Aparencia, Visuais, Loja, Captura, Clipes, Terminal, Atalhos, Otimizar, Energia, Memoria, Placas, Privacidade, Debloat, Junto, Geral }
+pub enum Pg { Inicio, Papel, Descobrir, Icones, Dock, Barra, Ilha, Janelas, Aparencia, Estilo, Animacoes, Programas, Letras, Plugins, Visuais, Loja, Captura, Clipes, Terminal, Atalhos, Otimizar, Energia, Memoria, Placas, Privacidade, Debloat, Junto, Geral }
 use Pg::*;
 const MENU: &[(&str, &[(Pg, char, &str)])] = &[
     ("", &[(Inicio, ic::HOUSE, "Início")]),
-    ("Visual", &[(Aparencia, ic::PALETA, "Aparência"), (Visuais, ic::VARINHA, "Visuais"), (Papel, ic::IMAGEM, "Papel de parede"), (Descobrir, ic::GLOBO, "Descobrir"), (Icones, ic::FORMAS, "Ícones"), (Dock, ic::APP_WINDOW, "Dock"), (Barra, ic::BROWSER, "Barra de cima"), (Ilha, ic::PILL, "Dynamic Island"), (Janelas, ic::STACK, "Janelas")]),
+    ("Visual", &[(Aparencia, ic::PALETA, "Aparência"), (Estilo, ic::FORMAS, "Estilo"), (Animacoes, ic::ONDA, "Animações"), (Plugins, ic::MAIS, "Plugins"), (Visuais, ic::VARINHA, "Visuais"), (Papel, ic::IMAGEM, "Papel de parede"), (Descobrir, ic::GLOBO, "Descobrir"), (Icones, ic::IMAGEM, "Ícones"), (Dock, ic::APP_WINDOW, "Dock"), (Programas, ic::GRADE, "Programas"), (Barra, ic::BROWSER, "Barra de cima"), (Ilha, ic::PILL, "Dynamic Island"), (Letras, ic::MUSIC, "Letras"), (Janelas, ic::STACK, "Janelas")]),
     ("Ferramentas", &[(Captura, ic::CAMERA, "Print e gravação"), (Clipes, ic::FILME, "Clipes"), (Terminal, ic::TERMINAL, "Terminal"), (Atalhos, ic::TECLADO, "Atalhos"), (Loja, ic::VITRINE, "Loja Rust")]),
     ("Desempenho", &[(Otimizar, ic::LIGHTNING, "Otimizar"), (Energia, ic::GAUGE, "Processador"), (Memoria, ic::MEMORY, "Memória e limpeza"), (Placas, ic::GRAPHICS_CARD, "Placas (MSI)")]),
     ("Sistema", &[(Privacidade, ic::EYE_SLASH, "Privacidade"), (Debloat, ic::TRASH, "Debloat"), (Junto, ic::ROCKET, "Inicialização"), (Geral, ic::GEAR, "Geral")]),
@@ -29,24 +31,25 @@ const MENU: &[(&str, &[(Pg, char, &str)])] = &[
 const BUSCA: &[(Pg, usize, &str, &str)] = &[
     (Aparencia, 0, "Tema e cor de destaque", "acento cores claro escuro modo"), (Aparencia, 0, "Vidro e transparência", "blur fosco intensidade"),
     (Visuais, 0, "Visuais por script", "tema script dock barra personalizar custom neon onda codigo javascript"), (Visuais, 1, "Visuais da comunidade", "hub compartilhar baixar tema pessoas"), (Loja, 0, "Loja de apps em Rust", "playstore instalar programa app zed alacritty rustdesk"), (Descobrir, 0, "Descobrir papéis de parede", "hub baixar wallhaven steam oficina motion nasa pexels animado foto site"), (Papel, 0, "Papéis de parede", "wallpaper engine wallhaven video link"), (Papel, 1, "Pausar papel em tela cheia", "jogo maximizada bateria desempenho regras"), (Papel, 1, "Volume e velocidade do papel", "som"), (Papel, 1, "Trocar papel sozinho", "playlist lista sorteio"), (Papel, 4, "Papel de parede de cada música", "musica spotify youtube videoclipe clipe 13 balas nebrugg artista"),
-    (Icones, 0, "Trocar ícone de um programa", "ios app padrao imagem"), (Icones, 0, "Ícones na área de trabalho", "ios desktop"), (Dock, 0, "Tamanho e zoom do dock", "espaço cantos distancia"), (Barra, 0, "O que aparece na barra", "relogio data segundos cpu rede busca som"), (Ilha, 0, "Letra da música e avisos", "lyrics notificação clima"), (Janelas, 0, "Animação das janelas", "genio minimizar transparente"),
+    (Icones, 0, "Trocar ícone de um programa", "ios app padrao imagem"), (Icones, 0, "Ícones na área de trabalho", "ios desktop"), (Dock, 0, "Tamanho e zoom do dock", "espaço cantos distancia"), (Barra, 0, "O que aparece na barra", "relogio data segundos cpu rede busca som"), (Ilha, 0, "Letra da música e avisos", "lyrics notificação clima"), (Animacoes, 0, "Animação das janelas", "genio minimizar abrir fechar elastico onda"), (Animacoes, 3, "Criar a minha animação", "curva propria editor tempo"), (Animacoes, 4, "Velocidade das animações", "ritmo mola lento rapido"), (Janelas, 0, "Janelas transparentes e Alt+Tab", "vidro"),
+    (Estilo, 0, "Tema que segue a música ou o papel", "cor capa acento automatico"), (Estilo, 0, "Fonte e tamanho das letras", "tipografia"), (Estilo, 1, "Cor e lugar do dock", "lateral esquerda direita borda opacidade"), (Estilo, 2, "Cor, altura e ordem da barra", "flutuante itens posicao"), (Estilo, 3, "Cor e largura da ilha", "notch borda"), (Estilo, 4, "Cor dos menus e painéis", "central cantos"), (Programas, 0, "Formato da tela de programas", "launchpad lateral lista menu iniciar icones colunas"), (Letras, 0, "Letras das músicas", "lyrics lrc fontes tempo adiantar"), (Plugins, 0, "Plugins e widgets", "seelen rainmeter relogio calendario script area de trabalho"), (Plugins, 1, "Plugins da comunidade", "compartilhar baixar"),
     (Captura, 0, "Print da tela", "screenshot captura pasta foto recorte jpg png"), (Captura, 1, "Gravar a tela", "gravador gravacao video som audio microfone fps mp4 qualidade"), (Clipes, 0, "Meus clipes", "medal clipar video jogo cortar editar discord"), (Clipes, 1, "Clipar os últimos segundos", "medal obs replay gravar jogo qualidade 60 fps bitrate microfone"), (Captura, 0, "Conta-gotas", "cor hex rgb"), (Terminal, 0, "Tema do terminal", "cores fonte cursor"), (Terminal, 1, "Comandos prontos", "kit dns ip sfc ping"), (Terminal, 2, "Prompt e comandos curtos", "powershell perfil git"),
     (Atalhos, 0, "Teclas de atalho", "bind keybind hotkey teclado"), (Atalhos, 0, "Criar atalho para programa ou site", "bind abrir"),
     (Otimizar, 0, "Otimizar este PC", "fps jogos mouse"), (Energia, 0, "Plano de energia e núcleos", "cpu turbo parking"), (Memoria, 0, "Liberar memória e temporários", "ram limpar"), (Placas, 0, "Modo MSI", "gpu latencia"), (Privacidade, 0, "Privacidade", "telemetria anuncios"), (Debloat, 0, "Remover apps do Windows", "bloatware"), (Junto, 0, "Programas que abrem com o Windows", "startup inicializar"), (Geral, 0, "Discord sem som", "notificação mudo"), (Geral, 0, "Desfazer tudo e ponto de restauração", "backup"),
 ];
 
-pub enum Acao { Prompt(bool, bool), Lote(Vec<&'static str>), Desfazer, Remover(Vec<String>), Temp, Hz(u32), ApagarClipe(std::path::PathBuf), ApagarVisual(String), InstalarApp(usize), TirarPapel(papel::Papel), Voltar(Vec<&'static str>), PontoRest }
+pub enum Acao { Prompt(bool, bool), Lote(Vec<&'static str>), Desfazer, Remover(Vec<String>), Temp, Hz(u32), ApagarClipe(std::path::PathBuf), ApagarVisual(String), ApagarPlugin(String), LigarPlugin(String), EstiloPadrao, InstalarApp(usize), TirarPapel(papel::Papel), Voltar(Vec<&'static str>), PontoRest }
 struct Modal { titulo: String, texto: String, itens: Vec<String>, botao: String, perigo: bool, acao: Acao }
 
 pub struct App {
-    pub cor: Correio, pg: Pg, rol: HashMap<Pg, (f32, f32)>, pub outra: bool, pc: Option<Pc>, cfg: barra::Cfg, ligada: bool, admin: bool,
+    pub cor: Correio, pg: Pg, rol: HashMap<Pg, (f32, f32)>, pub outra: bool, exe: Option<std::time::SystemTime>, nova: Option<crate::atualiza::Nova>, pc: Option<Pc>, cfg: barra::Cfg, ligada: bool, admin: bool,
     modal: Option<Modal>, aviso: Option<(String, bool, Instant)>, estado: HashMap<&'static str, bool>, reiniciar: bool,
     uso: energia::Uso, mem: memoria::Mem, maiores: Vec<(String, u64, u32)>, planos: Vec<energia::Plano>, ops: HashMap<&'static str, Option<u32>>,
     placas: Vec<msi::Disp>, apps: Option<Result<Vec<apps::App>, String>>, marcados: HashSet<String>, junto: Vec<apps::Inicio>,
     temp: Option<(u64, u32)>, ocupado: Option<String>, papel: String, volta: u32,
     papeis: Option<Vec<papel::Papel>>, filtro: usize, usando: String, refoto: bool,
     aba: usize, pcfg: Value, cap: Option<Cap>, ocupadas: Vec<String>,
-    rol_lado: f32, busca: String, campos: HashMap<&'static str, String>, dock_l: Vec<(String, String, String)>, escolhido: Option<usize>, cor_i: usize, fontes: Vec<&'static str>, wt: bool, hub: papel_pg::Hub, opcoes: bool, mus: musicas_pg::Mus, clp: clipes_pg::Clp, vis: visuais_pg::Vis, digita: bool, ray: Option<(u32, bool)>, tira: Option<papel::Papel>,
+    rol_lado: f32, busca: String, campos: HashMap<&'static str, String>, dock_l: Vec<(String, String, String)>, escolhido: Option<usize>, cor_i: usize, fontes: Vec<&'static str>, wt: bool, hub: papel_pg::Hub, opcoes: bool, mus: musicas_pg::Mus, clp: clipes_pg::Clp, vis: visuais_pg::Vis, est: estilo_pg::Est, digita: bool, tira: Option<papel::Papel>,
 }
 #[derive(Clone, Copy, PartialEq)]
 enum Cap { Tecla(&'static str), Meu(usize) }
@@ -62,22 +65,27 @@ fn gb(b: u64) -> String { let g = b as f64 / 1073741824.0; if g >= 1.0 { format!
 impl App {
     /// Pedido de outra janela: abre as opcoes do papel em uso.
     pub fn ir_opcoes(&mut self) { self.usando = papel::atual(); self.pg = Papel; self.aba = 3; self.outra = true; }
+    fn pg_de(p: Option<&str>) -> Pg { match p { Some("papel" | "opcoes" | "musicas") => Papel, Some("descobrir") => Descobrir, Some("icones") => Icones, Some("aparencia") => Aparencia, Some("captura") => Captura, Some("galeria" | "galeria_ajustes") => Clipes, Some("visuais") => Visuais, Some("loja") => Loja, Some("terminal") => Terminal, Some("atalhos") => Atalhos, Some("dock") => Dock, Some("barra") => Barra, Some("ilha") => Ilha, Some("janelas") => Janelas, Some("otimizar") => Otimizar, Some("processador") => Energia, Some("memoria") => Memoria, Some("placas") => Placas, Some("privacidade") => Privacidade, Some("debloat") => Debloat, Some("inicializacao") => Junto, Some("geral") => Geral, Some("estilo") => Estilo, Some("animacoes") => Animacoes, Some("programas") => Programas, Some("letras") => Letras, Some("plugins") => Plugins, _ => Inicio } }
+    /// Outra janela pediu uma pagina e esta ja estava aberta.
+    pub fn ir(&mut self, p: &str) { self.modal = None; if p == "opcoes" { return self.ir_opcoes(); } let g = Self::pg_de(Some(p)); self.entrar(g); if p == "musicas" { self.aba = 4; } if p == "galeria_ajustes" { self.aba = 1; } self.outra = true; }
     pub fn novo(cor: Correio, pg: Option<String>) -> App {
         let op = pg.as_deref().map(|p| p == "opcoes");
         let mu = pg.as_deref() == Some("musicas");
-        let pg = match pg.as_deref() { Some("papel" | "opcoes" | "musicas") => Papel, Some("descobrir") => Descobrir, Some("icones") => Icones, Some("aparencia") => Aparencia, Some("captura") => Captura, Some("galeria") => Clipes, Some("visuais") => Visuais, Some("loja") => Loja, Some("terminal") => Terminal, Some("atalhos") => Atalhos, Some("dock") => Dock, Some("barra") => Barra, Some("ilha") => Ilha, Some("janelas") => Janelas, Some("otimizar") => Otimizar, Some("processador") => Energia, Some("memoria") => Memoria, Some("placas") => Placas, Some("privacidade") => Privacidade, Some("debloat") => Debloat, Some("inicializacao") => Junto, Some("geral") => Geral, _ => Inicio };
+        let pg = Self::pg_de(pg.as_deref());
         let op = op == Some(true);
-        let mut a = App { cor, pg, rol: HashMap::new(), outra: false, pc: None, cfg: barra::Cfg::ler(), ligada: barra::rodando(), admin: memoria::admin(), modal: None, aviso: None, estado: HashMap::new(), reiniciar: false,
+        let ga = std::env::args().any(|a| a == "--galeria_ajustes");
+        let mut a = App { cor, pg, rol: HashMap::new(), outra: false, exe: crate::fundo::hora_exe(), nova: None, pc: None, cfg: barra::Cfg::ler(), ligada: barra::rodando(), admin: memoria::admin(), modal: None, aviso: None, estado: HashMap::new(), reiniciar: false,
             uso: Default::default(), mem: memoria::ler(), maiores: vec![], planos: vec![], ops: HashMap::new(), placas: vec![], apps: None, marcados: HashSet::new(), junto: vec![], temp: None, ocupado: None,
-            papel: reg::sz(reg::Raiz::U, r"Control Panel\Desktop", "WallPaper").unwrap_or_default(), volta: 0, papeis: None, filtro: 0, usando: papel::atual(), refoto: false, aba: if op { 3 } else { 0 }, pcfg: regras::ler(), cap: None, ocupadas: vec![], rol_lado: 0.0, busca: String::new(), campos: HashMap::new(), dock_l: vec![], escolhido: None, cor_i: 0, fontes: vec![], wt: false, hub: Default::default(), opcoes: false, mus: Default::default(), clp: Default::default(), vis: Default::default(), digita: false, ray: None, tira: None };
+            papel: reg::sz(reg::Raiz::U, r"Control Panel\Desktop", "WallPaper").unwrap_or_default(), volta: 0, papeis: None, filtro: 0, usando: papel::atual(), refoto: false, aba: if op { 3 } else { 0 }, pcfg: regras::ler(), cap: None, ocupadas: vec![], rol_lado: 0.0, busca: String::new(), campos: HashMap::new(), dock_l: vec![], escolhido: None, cor_i: 0, fontes: vec![], wt: false, hub: Default::default(), opcoes: false, mus: Default::default(), clp: Default::default(), vis: Default::default(), est: Default::default(), digita: false,  tira: None };
         a.vestir();
         a.reler();
         a.entrar(pg);
         if mu { a.aba = 4; }
+        if ga { a.aba = 1; }
         a
     }
     /// Cor de destaque e tema deste app acompanham a barra.
-    fn vestir(&self) { aparencia(cor_de(&self.cfg.s("acento", "Azul")), self.cfg.s("modo", "escuro") == "claro"); }
+    fn vestir(&self) { let segue = (self.cfg.s("tema_segue", "nada") != "nada").then(|| std::fs::read_to_string(ajustes::dados().join("tema_cor.txt")).ok()).flatten().and_then(|c| crate::visual::hex(c.trim())); aparencia(segue.unwrap_or(cor_de(&self.cfg.s("acento", "Azul"))), self.cfg.s("modo", "escuro") == "claro"); }
     fn reler(&mut self) { for a in LISTA { self.estado.insert(a.id, a.ligado()); } }
     fn entrar(&mut self, p: Pg) {
         self.pg = p;
@@ -90,6 +98,7 @@ impl App {
             Atalhos | Captura => self.ler_ocupadas(),
             Visuais => { self.cfg = barra::Cfg::ler(); self.vis_entrar(); }
             Loja => self.loja_entrar(),
+            Estilo | Animacoes | Programas | Letras | Plugins => self.est_entrar(),
             Clipes => { self.ler_ocupadas(); self.clp_entrar(); }
             Terminal => { self.fontes = terminal::fontes(); self.wt = terminal::tem_wt(); self.ler_ocupadas(); }
             Icones => { self.cfg = barra::Cfg::ler(); self.ler_dock(); }
@@ -109,12 +118,17 @@ impl App {
         self.planos = energia::planos();
         for (n, o) in [("parque", Parque), ("min", Minimo), ("max", Maximo), ("turbo", Turbo), ("usb", Usb), ("pcie", Pcie)] { self.ops.insert(n, energia::ler(o)); }
     }
+    /// O arquivo do programa mudou no disco e ninguem esta no meio de nada.
+    pub fn trocado(&self) -> bool { self.ocupado.is_none() && self.modal.is_none() && self.pg != Clipes && self.exe.is_some() && crate::fundo::hora_exe().is_some_and(|x| Some(x) != self.exe) }
+    pub fn nome_pg(&self) -> &'static str { match self.pg { Papel => "papel", Descobrir => "descobrir", Icones => "icones", Aparencia => "aparencia", Captura => "captura", Clipes => "galeria", Visuais => "visuais", Estilo => "estilo", Animacoes => "animacoes", Programas => "programas", Letras => "letras", Plugins => "plugins", Loja => "loja", Terminal => "terminal", Atalhos => "atalhos", Dock => "dock", Barra => "barra", Ilha => "ilha", Janelas => "janelas", Otimizar => "otimizar", Energia => "processador", Memoria => "memoria", Placas => "placas", Privacidade => "privacidade", Debloat => "debloat", Junto => "inicializacao", Geral => "geral", _ => "inicio" } }
     pub fn tique(&mut self) -> bool {
         self.volta += 1;
         let l = barra::rodando();
         let mudou = l != self.ligada;
         self.ligada = l;
         if self.pg == Clipes { return self.clp_tique(); }
+        if self.cfg.s("tema_segue", "nada") != "nada" { let c = std::fs::read_to_string(ajustes::dados().join("tema_cor.txt")).unwrap_or_default(); if c != self.campos.get("tema_cor").cloned().unwrap_or_default() { self.campos.insert("tema_cor", c); self.vestir(); self.est_tique(); return true; } }
+        if matches!(self.pg, Plugins | Letras) { return self.est_tique(); }
         if self.pg == Visuais { if self.aba == 0 && self.volta % 2 == 0 { self.vis_ler(false); } return true; }
         if self.pg == Energia { self.uso.medir(); return true; }
         if self.pg == Memoria { self.mem = memoria::ler(); if self.volta % 3 == 0 { self.maiores = memoria::maiores(7); } return true; }
@@ -156,6 +170,7 @@ impl App {
     fn pap(&mut self, k: &str, v: Value) { regras::por(k, v); self.pcfg = regras::ler(); fundo::ligar(); }
     pub fn chegou(&mut self, m: Msg) {
         match m {
+            Msg::Est(m) => self.est_chegou(m),
             Msg::Pc(p) => self.pc = Some(*p),
             Msg::Apps(a) => self.apps = Some(a),
             Msg::Temp(b, n) => self.temp = Some((b, n)),
@@ -170,6 +185,7 @@ impl App {
             Msg::Teclas => self.ler_ocupadas(),
             Msg::Papeis(l) => self.papeis = Some(l),
             Msg::Baixando(t) => self.ocupado = Some(t),
+            Msg::Nova(n) => { self.ocupado = None; self.dizer(format!("Versão {} disponível. Clique em Atualizar", crate::atualiza::curta(&n.versao)), true); self.nova = Some(n); }
             Msg::Fim => { self.ocupado = None; self.dizer("Pronto. Para ter algum de volta, use a Microsoft Store".into(), true); }
         }
     }
@@ -205,7 +221,7 @@ impl App {
             Acao::Remover(v) => { self.ocupado = Some("Removendo...".into()); self.cor.fundo(move |c| { for i in v { let r = apps::remover(&i); c.manda(Msg::Removido(i, r)); } c.manda(Msg::Fim); }); }
             Acao::Temp => { self.ocupado = Some("Limpando...".into()); self.cor.fundo(|c| { let (b, n) = apps::temporarios(true); let (rb, rn) = apps::temporarios(false); c.manda(Msg::Temp(rb, rn)); c.manda(Msg::Aviso(format!("{} liberados em {n} arquivos", gb(b)), true)); }); }
             Acao::Hz(h) => match crate::pc::por_hz(h) { Ok(()) => { if let Some(p) = &mut self.pc { p.hz = h; } self.dizer(format!("Monitor em {h} Hz"), true) } Err(e) => self.dizer(format!("Não mudou: {e}"), false) },
-            Acao::ApagarVisual(n) => self.vis_apagar(&n),
+            Acao::ApagarVisual(n) => self.vis_apagar(&n), Acao::ApagarPlugin(n) => self.pl_apagar(&n), Acao::LigarPlugin(n) => self.pl_ligar(&n, true), Acao::EstiloPadrao => self.est_padrao(),
             Acao::InstalarApp(k) => self.loja_instalar(k),
             Acao::ApagarClipe(p) => self.clp_apagar(p),
             Acao::TirarPapel(p) => self.tirar_papel(p),
@@ -436,7 +452,7 @@ impl App {
     // paginas ----------------------------------------------------
     fn pagina(&mut self, u: &mut Ui, x: f32, y: f32, w: f32) -> f32 {
         match self.pg {
-            Inicio => self.p_inicio(u, x, y, w), Aparencia => self.p_aparencia(u, x, y, w), Icones => self.p_icones(u, x, y, w), Captura => self.p_captura(u, x, y, w), Clipes => self.p_clipes(u, x, y, w), Visuais => self.p_visuais(u, x, y, w), Loja => self.p_loja(u, x, y, w), Terminal => self.p_terminal(u, x, y, w), Atalhos => self.p_atalhos(u, x, y, w), Papel => self.p_papel(u, x, y, w), Descobrir => self.p_hub(u, x, y, w), Dock => self.p_dock(u, x, y, w), Barra => self.p_barra(u, x, y, w), Ilha => self.p_ilha(u, x, y, w), Janelas => self.p_janelas(u, x, y, w),
+            Inicio => self.p_inicio(u, x, y, w), Aparencia => self.p_aparencia(u, x, y, w), Icones => self.p_icones(u, x, y, w), Captura => self.p_captura(u, x, y, w), Clipes => self.p_clipes(u, x, y, w), Visuais => self.p_visuais(u, x, y, w), Estilo => self.p_estilo(u, x, y, w), Animacoes => self.p_animacoes(u, x, y, w), Programas => self.p_programas(u, x, y, w), Letras => self.p_letras(u, x, y, w), Plugins => self.p_plugins(u, x, y, w), Loja => self.p_loja(u, x, y, w), Terminal => self.p_terminal(u, x, y, w), Atalhos => self.p_atalhos(u, x, y, w), Papel => self.p_papel(u, x, y, w), Descobrir => self.p_hub(u, x, y, w), Dock => self.p_dock(u, x, y, w), Barra => self.p_barra(u, x, y, w), Ilha => self.p_ilha(u, x, y, w), Janelas => self.p_janelas(u, x, y, w),
             Otimizar => self.p_otimizar(u, x, y, w), Energia => self.p_energia(u, x, y, w), Memoria => self.p_memoria(u, x, y, w), Placas => self.p_placas(u, x, y, w),
             Privacidade => self.p_privacidade(u, x, y, w), Debloat => self.p_debloat(u, x, y, w), Junto => self.p_junto(u, x, y, w), Geral => self.p_geral(u, x, y, w),
         }
@@ -730,7 +746,7 @@ impl App {
             y = self.grupo_teclas(u, x, y, w, &["gravar", "gravar_area"]);
             y = self.segsn(u, x, y, w, &[("video_fps", "Quadros por segundo", "60 deixa o movimento mais suave", 60, &[(30, "30"), (60, "60"), (120, "120")]), ("video_alt", "Resolução", "Menor deixa o arquivo mais leve", 0, &[(0, "Da tela"), (1080, "1080p"), (720, "720p"), (480, "480p")]), ("video_conta", "Contagem antes de começar", "", 3, &[(0, "Não"), (3, "3 s"), (5, "5 s")])]);
             y = self.segsp(u, x, y, w, &[("video_qualidade", "Qualidade", "Quanto maior, maior o arquivo", &[("leve", "Leve"), ("boa", "Boa"), ("maxima", "Máxima")])]);
-            y = self.chavesp(u, x, y, w, &[("video_som", true, "Som do PC", ""), ("video_mic", false, "Microfone", "Grava junto com o som do PC"), ("video_cursor", true, "Mostrar o cursor", "")]);
+            y = self.chavesp(u, x, y, w, &[("video_som", true, "Som do PC", ""), ("video_mic", false, "Microfone", "Grava junto com o som do PC"), ("video_cursor", true, "Mostrar o cursor", ""), ("video_pilula", false, "Botão flutuante enquanto grava", "Sem ele, o tempo e o parar ficam no painel de captura")]);
             y = self.reguasp(u, x, y, w, &[("video_vol_pc", "Volume do PC no vídeo", "", 100, 0.0, 200.0, "%"), ("video_vol_mic", "Volume do microfone no vídeo", "", 100, 0.0, 200.0, "%")]);
             self.pasta_linha(u, x, y, w, true)
         }
@@ -1104,14 +1120,16 @@ impl App {
     }
     fn p_ilha(&mut self, u: &mut Ui, x: f32, y: f32, w: f32) -> f32 {
         let y = self.titulo(u, x, y, w, "Dynamic Island", "");
-        let y = self.chaves(u, x, y, w, &[("mostra_ilha", true, None, "Mostrar a ilha", ""), ("letra", true, None, "Letra da música", "Envia música e artista ao lrclib.net"), ("avisos", true, None, "Notificações na ilha", "Substituem os avisos do Windows, que continuam na central"), ("clima", true, None, "Clima", "Temperatura quando não há música"), ("clipes", true, None, "Videoclipe junto com a música", "Mudo e sincronizado. Os vídeos ficam na pasta clipes")]);
-        let y = self.segs(u, x, y, w, &[("ilha_forma", "Formato", "", &[("pilula", "Flutuante"), ("notch", "Notch")]), ("ilha_cor", "Fundo", "Música: usa as cores da capa", &[("musica", "Música"), ("vidro", "Vidro"), ("preta", "Preta")])]);
+        let y = self.chaves(u, x, y, w, &[("mostra_ilha", true, None, "Mostrar a ilha", ""), ("letra", true, None, "Letra da música", "Fontes e ajuste do tempo ficam em Letras"), ("avisos", true, None, "Notificações na ilha", "Substituem os avisos do Windows, que continuam na central"), ("clima", true, None, "Clima", "Temperatura quando não há música"), ("clipes", true, None, "Videoclipe junto com a música", "Mudo e sincronizado. Os vídeos ficam na pasta clipes")]);
+        let y = self.segs(u, x, y, w, &[("ilha_forma", "Formato", "", &[("pilula", "Flutuante"), ("notch", "Notch")]), ("ilha_cor", "Fundo", "Música: usa as cores da capa", &[("musica", "Música"), ("vidro", "Vidro"), ("preta", "Preta"), ("propria", "Minha cor")])]);
         self.reguas(u, x, y, w, &[("aviso_tempo", 5, "Tempo das notificações", "", 2.0, 15.0, " s")])
     }
     fn p_janelas(&mut self, u: &mut Ui, x: f32, y: f32, w: f32) -> f32 {
         let y = self.titulo(u, x, y, w, "Janelas", "");
         let y = self.chaves(u, x, y, w, &[("anim_janelas", true, None, "Animar janelas", "Abrir, fechar, minimizar e restaurar"), ("alttab", true, None, "Alt+Tab novo", "Em vidro, no meio da tela. Setas escolhem, Q fecha"), ("alttab_janelas", false, None, "Um ícone por janela", "Só no estilo de ícones. Desligado, junta as janelas do mesmo programa"), ("transp", true, None, "Janelas transparentes", "Explorador, Bloco de Notas, Terminal e Configurações"), ("explorador_limpo", true, None, "Explorador limpo", "Recolhe a faixa de opções. Vale nas próximas janelas")]);
-        let y = self.segs(u, x, y, w, &[("alttab_modo", "Estilo do Alt+Tab", "", &[("previa", "Prévia"), ("icones", "Ícones")]), ("anim_estilo", "Ao minimizar", "", &[("genio", "Gênio"), ("escala", "Escala")])]);
+        let y = self.segs(u, x, y, w, &[("alttab_modo", "Estilo do Alt+Tab", "", &[("previa", "Prévia"), ("icones", "Ícones")])]);
+        if u.botao(r(x, y, 210.0, 34.0), "Escolher as animações", 0, true) { self.entrar(Animacoes); u.clique = false; return y; }
+        let y = y + 52.0;
         self.reguas(u, x, y, w, &[("transp_forca", 88, "Opacidade", "Mais transparente ou mais sólido", 60.0, 98.0, "%")])
     }
 
@@ -1372,24 +1390,23 @@ impl App {
         y = self.chaves(u, x, y, w, &[("autostart", true, Some((ic::ROCKET, 0x64d2ff)), "Iniciar com o Windows", ""), ("esconder_icones", false, Some((ic::DESKTOP, 0x8e8e93)), "Esconder ícones da área de trabalho", "")]);
         self.cartao(u, x, y, w, 56.0);
         self.linha(u, r(x, y, w, 56.0), 0, Some((ic::SPEAKER, 0x5865f2)), "Discord sem som", "Tira do mudo e religa os avisos dele no Windows", 120.0);
-        // busca
-        let yr = y + 74.0;
-        if self.ray.is_none_or(|r| self.volta >= r.0 + 5) { self.ray = Some((self.volta, crate::raycast::instalado())); }
-        let tem = self.ray.is_some_and(|r| r.1);
-        self.cartao(u, x, yr, w, 56.0);
-        self.linha(u, r(x, yr, w, 56.0), 0, Some((ic::LUPA, 0xff6363)), "Raycast", if tem { "Instalado. A lupa da barra e o Alt+Espaço abrem ele" } else { "Busca completa no lugar da nossa. Instala pelo winget, numa janela do terminal" }, 130.0);
-        if u.botao(r(x + w - 114.0, yr + 13.0, 100.0, 30.0), if tem { "Abrir" } else { "Instalar" }, if tem { 0 } else { 1 }, true) {
-            if tem { crate::raycast::abrir(); }
-            else if terminal::tem_winget() { terminal::rodar(terminal::RAYCAST, false); self.dizer("Siga no terminal. Se ele perguntar dos termos, responda Y".into(), true); }
-            else { crate::acoes::abrir("https://www.raycast.com/windows", ""); self.dizer("Este Windows não tem o winget. Abri o site do Raycast para baixar por lá".into(), true); }
-        }
         if u.botao(r(x + w - 104.0, y + 13.0, 90.0, 30.0), "Arrumar", 0, self.ocupado.is_none()) { self.ocupado = Some("Olhando o som...".into()); self.cor.fundo(|c| { let aberto = sons::discord_aberto(); let f = sons::arrumar(); c.manda(Msg::Aviso(if let Some(p) = f.first() { format!("Arrumado. {p}") } else if !aberto { "Abra o Discord e tente de novo".into() } else { "No Windows está tudo certo. Veja Notificações e Modo Streamer no Discord".into() }, !f.is_empty() || aberto)); }); }
-        y += 148.0;
+        y += 74.0;
         self.cartao(u, x, y, w, 116.0);
-        self.linha(u, r(x, y, w, 58.0), 0, Some((ic::SALVAR, 0x0a84ff)), &format!("Versão {}", crate::atualiza::curta(crate::atualiza::ATUAL)), "As versões novas vêm do GitHub do Gustavo", 140.0);
-        if u.botao(r(x + w - 124.0, y + 14.0, 110.0, 30.0), "Procurar nova", 0, self.ocupado.is_none()) {
-            self.ocupado = Some("Procurando...".into());
-            self.cor.fundo(|c| c.manda(match crate::atualiza::ver() { Ok(Some(n)) => { crate::fundo::eu(&["--atualizar"]); Msg::Aviso(format!("Versão {} disponível", crate::atualiza::curta(&n.versao)), true) } Ok(None) => Msg::Aviso("Você já está na versão mais nova".into(), true), Err(e) => Msg::Aviso(format!("Não consegui ver: {e}"), false) }));
+        let (atual, nova) = (crate::atualiza::curta(crate::atualiza::ATUAL), self.nova.clone());
+        self.linha(u, r(x, y, w, 58.0), 0, Some((ic::SALVAR, 0x0a84ff)), &nova.as_ref().map_or(format!("Versão {atual}"), |n| format!("Versão {} disponível", crate::atualiza::curta(&n.versao))), &if nova.is_some() { format!("Você está na {atual}. Seus ajustes continuam iguais") } else { "As versões novas vêm do GitHub do Gustavo".into() }, 140.0);
+        if u.botao(r(x + w - 124.0, y + 14.0, 110.0, 30.0), if nova.is_some() { "Atualizar" } else { "Procurar nova" }, nova.is_some() as u8, self.ocupado.is_none()) {
+            if let Some(n) = nova { // baixa aqui mesmo; quando o arquivo troca, a janela e a barra reabrem sozinhas
+                self.ocupado = Some("Baixando...".into());
+                self.cor.fundo(move |c| {
+                    let ult = std::cell::Cell::new(200usize);
+                    let r = crate::atualiza::baixar(&n, &|a, t| { let p = if t > 0 { a * 100 / t } else { 0 }; if p != ult.get() { ult.set(p); c.manda(Msg::Baixando(format!("Baixando {p}%"))); } });
+                    c.manda(match r { Ok(()) => Msg::Aviso("Atualizado. Reabrindo...".into(), true), Err(e) => Msg::Aviso(format!("Não deu: {e}"), false) });
+                });
+            } else {
+                self.ocupado = Some("Procurando...".into());
+                self.cor.fundo(|c| c.manda(match crate::atualiza::ver() { Ok(Some(n)) => Msg::Nova(n), Ok(None) => Msg::Aviso("Você já está na versão mais nova".into(), true), Err(e) => Msg::Aviso(format!("Não consegui ver: {e}"), false) }));
+            }
         }
         self.linha(u, r(x, y + 58.0, w, 58.0), 1, Some((ic::SINO, 0xff9f0a)), "Avisar de versão nova", "Pergunta antes de trocar. Nunca aparece no meio de um jogo", 60.0);
         let av = self.pcfg["atualizar"] != false;
@@ -1479,6 +1496,8 @@ fn ponto() -> Result<(), String> {
     }
 }
 
+/// A cor de destaque que vale agora: a que o tema esta seguindo ou a escolhida.
+pub fn cor_atual() -> u32 { let c = barra::Cfg::ler(); (c.s("tema_segue", "nada") != "nada").then(|| std::fs::read_to_string(ajustes::dados().join("tema_cor.txt")).ok()).flatten().and_then(|c| crate::visual::hex(c.trim())).unwrap_or_else(|| cor_de(&c.s("acento", "Azul"))) }
 pub fn cor_de(n: &str) -> u32 { ACENTOS.iter().find(|a| a.0 == n).map(|a| a.1).or_else(|| u32::from_str_radix(n.strip_prefix('#')?, 16).ok()).unwrap_or(0x0a84ff) }
 fn escolher_cor(c: u32) -> Option<u32> {
     use windows::Win32::UI::Controls::Dialogs::*;

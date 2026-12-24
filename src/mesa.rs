@@ -170,8 +170,21 @@ fn verdadeiro(l: &str, orig: &str, alvo: &str, trocado: bool) -> Option<Foto> {
     if !alvo.is_empty() { if let Some(f) = win::desenho_de(alvo) { return Some(f); } }
     if trocado { None } else { win::desenho_de(l) }
 }
+/// Refaz os icones numa linha separada: eram eles que seguravam a barra quando a cor mudava.
 pub fn aplicar(c: &mut Casca) {
     let g = GER.fetch_add(1, Relaxed) + 1;
+    let mut cfg = crate::barra::Cfg { v: c.cfg.v.clone(), em: c.cfg.em.clone() };
+    if !cfg.b("tema_segue_mesa", true) { cfg.v.insert("tema_segue".into(), json!("nada")); }
+    std::thread::spawn(move || {
+        static FILA: Mutex<()> = Mutex::new(());
+        let _f = FILA.lock();
+        if GER.load(Relaxed) != g { return; } // ja chegou outra troca
+        unsafe { let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED); }
+        if let Ok(ui) = Ui::novo() { refazer(&mut Alvo { cfg, ui, tiles: Default::default() }, g); }
+    });
+}
+struct Alvo { cfg: crate::barra::Cfg, ui: Ui, tiles: crate::tiles::Tiles }
+fn refazer(c: &mut Alvo, g: u32) {
     let mut velho = ler_mapa(&guarda());
     if !c.cfg.b("icones_mesa", false) {
         sistema(None);
@@ -183,13 +196,14 @@ pub fn aplicar(c: &mut Casca) {
     if consertar(&velho, true) { return; }
     let _ = std::fs::create_dir_all(casa());
     let mut presos = vec![];
-    let est = c.cfg.s("tema_icones", "iOS");
+    let est = crate::tiles::em_uso(&c.cfg);
     let mut t = vec![];
     let px = if casa().join("pasta1.ico").exists() { None } else { c.tiles.pasta(&mut c.ui) };
     let azul = guardar(&c.ui, "pasta1", px);
     for d in [pasta(&FOLDERID_Desktop), pasta(&FOLDERID_PublicDesktop)].into_iter().flatten() {
         for l in std::fs::read_dir(d).into_iter().flatten().flatten().map(|x| x.path()).filter(|p| e(p, "lnk") || e(p, "url")) {
             let s = l.to_string_lossy().to_string();
+            if GER.load(Relaxed) != g { return; }
             let Some(agora) = lido(&s) else { continue };
             let ja = nosso(&agora);
             if !velho.contains_key(&s) || !nosso(&agora) { velho.insert(s.clone(), json!(if nosso(&agora) { ",0".to_string() } else { agora.clone() })); } // reinstalou ou mudou por fora: vale o novo
@@ -238,3 +252,31 @@ fn sistema(n: Option<(PathBuf, PathBuf, PathBuf)>) {
 fn originais(v: Map<String, Value>) -> Vec<(String, String)> { v.into_iter().filter(|(l, _)| Path::new(l).exists()).map(|(l, i)| (l, i.as_str().unwrap_or(",0").to_string())).collect() }
 /// Usado ao desinstalar.
 pub fn devolver() { sistema(None); let v = ler_mapa(&guarda()); if !v.is_empty() { gravar(GER.load(Relaxed), originais(v), None); let _ = std::fs::remove_file(guarda()); } }
+
+/// Icones da area de trabalho que ficaram atras da barra do topo descem para dentro da area livre. Numa linha separada: o Explorador pode demorar.
+pub fn descer() { std::thread::spawn(|| unsafe { let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED); match descer2() { Ok(0) => {} Ok(n) => crate::casca::log(&format!("{n} ícones da área de trabalho estavam atrás da barra: desci")), Err(e) => crate::casca::log(&format!("ícones atrás da barra: {}", e.message())) } }); }
+unsafe fn descer2() -> windows::core::Result<u32> {
+    use windows::Win32::Foundation::POINT;
+    use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_YVIRTUALSCREEN};
+    let topo = win::area_util().top - GetSystemMetrics(SM_YVIRTUALSCREEN); // o Explorador conta a partir do canto de todos os monitores juntos
+    if topo <= 0 { return Ok(0); }
+    let ws: IShellWindows = CoCreateInstance(&ShellWindows, None, CLSCTX_ALL)?;
+    let mut h = 0i32;
+    let v = windows::Win32::System::Variant::VARIANT::default();
+    let d = ws.FindWindowSW(&v, &v, SWC_DESKTOP, &mut h, SWFO_NEEDDISPATCH)?;
+    let b: IShellBrowser = d.cast::<IServiceProvider>()?.QueryService(&windows::core::GUID::from_u128(0x4c96be40_915c_11cf_99d3_00aa004ae837))?;
+    let f: IFolderView = b.QueryActiveShellView()?.cast()?;
+    let mut l: Vec<(*mut windows::Win32::UI::Shell::Common::ITEMIDLIST, POINT)> = vec![];
+    for i in 0..f.ItemCount(SVGIO_ALLVIEW)?.min(400) { let p = f.Item(i)?; if let Ok(q) = f.GetItemPosition(p) { l.push((p, q)); } else { CoTaskMemFree(Some(p as *const _)); } }
+    let menor = l.iter().map(|x| x.1.y).min().unwrap_or(topo);
+    let mut n = 0;
+    if menor < topo { // a coluna inteira desce junto, para dois icones nao ficarem no mesmo lugar
+        let mut e = POINT::default(); let _ = f.GetSpacing(&mut e);
+        let passo = topo - menor + 2;
+        let fundo = win::area_util().bottom - GetSystemMetrics(SM_YVIRTUALSCREEN) - e.y;
+        let cols: HashSet<i32> = l.iter().filter(|x| x.1.y < topo).map(|x| x.1.x / e.x.max(40)).collect();
+        for (p, q) in l.iter().filter(|x| cols.contains(&(x.1.x / e.x.max(40)))) { if q.y >= topo && q.y + passo > fundo { continue; } let z = POINT { x: q.x, y: q.y + passo }; if f.SelectAndPositionItems(1, &(*p as *const _), Some(&z), SVSI_POSITIONITEM.0 as u32).is_ok() { n += 1; } }
+    }
+    for (p, _) in l { CoTaskMemFree(Some(p as *const _)); }
+    Ok(n)
+}

@@ -30,6 +30,20 @@ pub const VERMELHO: u32 = 0xff453a;
 static ACENTO: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0x0a84ff);
 static CLARO: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 pub fn acento() -> u32 { ACENTO.load(std::sync::atomic::Ordering::Relaxed) }
+/// O que a pessoa escolheu para tudo que e desenhado: paineis, letra e ritmo das animacoes.
+#[derive(Clone)] pub struct Estilo { pub painel: Option<u32>, pub borda: Option<u32>, pub opac: Option<f32>, pub canto: f32, pub barra_txt: Option<u32>, pub ilha_txt: Option<u32>, pub fonte: String, pub letra: f32 }
+static ESTILO: std::sync::RwLock<Estilo> = std::sync::RwLock::new(Estilo { painel: None, borda: None, opac: None, canto: 1.0, barra_txt: None, ilha_txt: None, fonte: String::new(), letra: 1.0 });
+static FONTE_VEZ: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+pub fn estilo() -> Estilo { ESTILO.read().unwrap().clone() }
+pub fn por_estilo(n: Estilo) { let mut e = ESTILO.write().unwrap(); if (&e.fonte, e.letra) != (&n.fonte, n.letra) { FONTE_VEZ.fetch_add(1, std::sync::atomic::Ordering::Relaxed); } *e = n; }
+/// Fundo de menu, painel e janelinha: do tema, ou como a pessoa escolheu. Devolve o canto usado.
+pub fn painel(u: &Ui, q: R, canto: f32, base: Cor) -> f32 {
+    let e = ESTILO.read().unwrap();
+    let z = (canto * e.canto).min(q.h / 2.0);
+    u.ret(q, z, Cor(e.painel.unwrap_or(base.0), e.opac.unwrap_or(base.1)));
+    match e.borda { Some(b) => u.borda(q, z, Cor(b, 0.9), 1.2), None => u.borda(q, z, Cor(BR, 0.13), 1.0) }
+    z
+}
 pub fn claro() -> bool { CLARO.load(std::sync::atomic::Ordering::Relaxed) }
 pub fn aparencia(ac: u32, cl: bool) { ACENTO.store(ac, std::sync::atomic::Ordering::Relaxed); CLARO.store(cl, std::sync::atomic::Ordering::Relaxed); }
 /// No tema claro os tons neutros se invertem. 0xfffffe e 0x000001 nunca mudam (branco e preto de verdade).
@@ -56,11 +70,11 @@ struct Mola { v: f32, vel: f32, alvo: f32, k: f32, c: f32 }
 pub fn id(s: &str) -> u64 { s.bytes().fold(0xcbf29ce484222325, |h, b| (h ^ b as u64).wrapping_mul(0x100000001b3)) }
 
 pub struct Ui {
-    d2: ID2D1Factory, dw: IDWriteFactory5, fam: IDWriteFontCollection, wic: IWICImagingFactory,
+    d2: ID2D1Factory, vez: u32, dw: IDWriteFactory5, fam: IDWriteFontCollection, wic: IWICImagingFactory,
     pub rt: Option<ID2D1RenderTarget>, hw: Option<ID2D1HwndRenderTarget>, dc: Option<ID2D1DCRenderTarget>, pincel: Option<ID2D1SolidColorBrush>,
     formatos: HashMap<(u32, u32, Al, bool), IDWriteTextFormat>, imagens: HashMap<String, Option<ID2D1Bitmap>>,
     molas: HashMap<u64, Mola>, pub dt: f32, pub animando: bool,
-    pub mouse: (f32, f32), pub clique: bool, pub baixo: bool, pub roda: f32, pub preso: Option<u64>, pub mao: bool,
+    org: (f32, f32), pub mouse: (f32, f32), pub clique: bool, pub baixo: bool, pub roda: f32, pub preso: Option<u64>, pub mao: bool,
     recorte: Vec<R>,
     /// Campo de texto em uso e o que foi digitado desde o ultimo quadro.
     pub fixo: bool, pub foco: Option<u64>, pub teclas: Vec<char>, tudo: bool,
@@ -85,7 +99,7 @@ impl Ui {
             }
             let fam: IDWriteFontCollection = dw.CreateFontCollectionFromFontSet(&b.CreateFontSet()?)?.cast()?;
             let wic: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?;
-            Ok(Ui { d2, dw, fam, wic, rt: None, hw: None, dc: None, pincel: None, formatos: HashMap::new(), imagens: HashMap::new(), molas: HashMap::new(), dt: 0.016, animando: false,
+            Ok(Ui { org: (0.0, 0.0), d2, vez: 0, dw, fam, wic, rt: None, hw: None, dc: None, pincel: None, formatos: HashMap::new(), imagens: HashMap::new(), molas: HashMap::new(), dt: 0.016, animando: false,
                 mouse: (-1.0, -1.0), clique: false, baixo: false, roda: 0.0, preso: None, mao: false, recorte: vec![], fixo: false, foco: None, teclas: vec![], tudo: false, lim: 1000.0, carga: 99 })
         }
     }
@@ -114,7 +128,20 @@ impl Ui {
         Ok(())
     }
     /// Desenha numa imagem transparente na memoria (depois se mistura com o fundo).
-    pub fn comecar_em(&mut self, dc: windows::Win32::Graphics::Gdi::HDC, w: i32, h: i32, dpi: f32) -> Result<()> {
+    /// Nomes das fontes instaladas no Windows.
+    pub fn fontes(&self) -> Vec<String> {
+        unsafe {
+            let mut c: Option<IDWriteFontCollection> = None;
+            if self.dw.cast::<IDWriteFactory>().and_then(|d| d.GetSystemFontCollection(&mut c, false)).is_err() { return vec![]; }
+            let Some(c) = c else { return vec![] };
+            let mut v: Vec<String> = (0..c.GetFontFamilyCount()).filter_map(|k| { let n = c.GetFontFamily(k).ok()?.GetFamilyNames().ok()?; let mut b = vec![0u16; n.GetStringLength(0).ok()? as usize + 1]; n.GetString(0, &mut b).ok()?; Some(String::from_utf16_lossy(&b).trim_end_matches('\0').to_string()) }).filter(|n| !n.starts_with('@')).collect();
+            v.sort_by_key(|s| s.to_lowercase()); v.dedup();
+            v
+        }
+    }
+    pub fn comecar_em(&mut self, dc: windows::Win32::Graphics::Gdi::HDC, w: i32, h: i32, dpi: f32) -> Result<()> { self.comecar_parte(dc, RECT { left: 0, top: 0, right: w, bottom: h }, dpi) }
+    /// Desenha so o pedaco `q` (em pontos da imagem): o resto fica como estava. As medidas continuam as da imagem inteira.
+    pub fn comecar_parte(&mut self, dc: windows::Win32::Graphics::Gdi::HDC, q: RECT, dpi: f32) -> Result<()> {
         unsafe {
             if self.dc.is_none() {
                 let rt = self.d2.CreateDCRenderTarget(&D2D1_RENDER_TARGET_PROPERTIES { pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED }, ..Default::default() })?;
@@ -124,10 +151,12 @@ impl Ui {
                 self.dc = Some(rt);
             }
             let rt = self.dc.as_ref().unwrap();
-            rt.BindDC(dc, &RECT { left: 0, top: 0, right: w, bottom: h })?;
+            rt.BindDC(dc, &q)?;
             rt.SetDpi(dpi, dpi);
             rt.BeginDraw();
             rt.Clear(Some(&cor(Cor(0, 0.0))));
+            self.org = (-q.left as f32 * 96.0 / dpi, -q.top as f32 * 96.0 / dpi);
+            rt.SetTransform(&windows_numerics::Matrix3x2 { M11: 1.0, M12: 0.0, M21: 0.0, M22: 1.0, M31: self.org.0, M32: self.org.1 });
         }
         self.animando = false;
         self.mao = false;
@@ -141,10 +170,12 @@ impl Ui {
             let rt = self.d2.CreateWicBitmapRenderTarget(&b, &D2D1_RENDER_TARGET_PROPERTIES { pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED }, dpiX: 96.0, dpiY: 96.0, ..Default::default() }).ok()?;
             let pincel = rt.CreateSolidColorBrush(&cor(Cor(BR, 1.0)), None).ok()?;
             let antes = (self.rt.replace(rt.clone()), self.pincel.replace(pincel), std::mem::take(&mut self.imagens));
+            let org = std::mem::take(&mut self.org);
             rt.BeginDraw();
             f(self);
             let ok = rt.EndDraw(None, None).is_ok();
             (self.rt, self.pincel, self.imagens) = antes;
+            self.org = org;
             if !ok { return None; }
             let mut px = vec![0u8; (w * h * 4) as usize];
             b.CopyPixels(std::ptr::null(), w * 4, &mut px).ok()?;
@@ -169,6 +200,10 @@ impl Ui {
             self.t().DrawGeometry(&g, self.p(c), l, e.ok().as_ref());
         }
     }
+    /// Setinha: 0 direita, 1 baixo, 2 esquerda, 3 cima.
+    pub fn divisa(&self, x: f32, y: f32, t: f32, d: u8, c: Cor) { let p = |a: f32, b: f32| match d { 0 => (x + a, y + b), 1 => (x + b, y + a), 2 => (x - a, y + b), _ => (x + b, y - a) }; self.trilha(&[p(-t * 0.5, -t), p(t * 0.5, 0.0), p(-t * 0.5, t)], c, t * 0.32 + 0.5); }
+    /// Botao so com uma setinha.
+    pub fn bt_divisa(&mut self, q: R, d: u8, pode: bool) -> bool { let c = self.botao(q, "", 0, pode); self.divisa(q.x + q.w / 2.0, q.y + q.h / 2.0, 5.0, d, Cor(BR, if pode { 0.9 } else { 0.3 })); c }
     pub fn acabar(&mut self) {
         let e = unsafe { self.rt.as_ref().unwrap().EndDraw(None, None) };
         if e.is_err() { self.rt = None; self.hw = None; self.dc = None; self.pincel = None; self.imagens.clear(); self.animando = true; }
@@ -214,6 +249,13 @@ impl Ui {
             let Ok(b) = self.t().CreateLinearGradientBrush(&g, None, &c) else { return };
             self.t().FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: q.d(), radiusX: raio, radiusY: raio }, &b);
         }
+    }
+    /// Pedaco de anel a partir do alto, sem trilho por baixo. 1 e a volta inteira.
+    pub fn arco(&self, x: f32, y: f32, raio: f32, l: f32, v: f32, c: Cor) {
+        if v >= 0.999 { unsafe { self.t().DrawEllipse(&D2D1_ELLIPSE { point: windows_numerics::Vector2 { X: x, Y: y }, radiusX: raio, radiusY: raio }, self.p(c), l, None); } return; }
+        let a = v * std::f32::consts::TAU;
+        let n = (a * 14.0).ceil().max(2.0) as usize;
+        self.trilha(&(0..=n).map(|k| { let t = a * k as f32 / n as f32; (x + raio * t.sin(), y - raio * t.cos()) }).collect::<Vec<_>>(), c, l);
     }
     pub fn anel(&self, x: f32, y: f32, raio: f32, l: f32, v: f32, c: Cor) {
         unsafe {
@@ -292,9 +334,9 @@ impl Ui {
         }
     }
     /// Aumenta ou diminui o que vier depois, em volta de um ponto. `1.0` volta ao normal.
-    pub fn escala(&self, x: f32, y: f32, k: f32) { unsafe { self.t().SetTransform(&windows_numerics::Matrix3x2 { M11: k, M12: 0.0, M21: 0.0, M22: k, M31: x - x * k, M32: y - y * k }) } }
+    pub fn escala(&self, x: f32, y: f32, k: f32) { unsafe { self.t().SetTransform(&windows_numerics::Matrix3x2 { M11: k, M12: 0.0, M21: 0.0, M22: k, M31: x - x * k + self.org.0, M32: y - y * k + self.org.1 }) } }
     /// Gira o que vier depois, em graus, em volta de um ponto. `escala(0, 0, 1)` volta ao normal.
-    pub fn girar(&self, x: f32, y: f32, g: f32) { let (s, c) = g.to_radians().sin_cos(); unsafe { self.t().SetTransform(&windows_numerics::Matrix3x2 { M11: c, M12: s, M21: -s, M22: c, M31: x - x * c + y * s, M32: y - x * s - y * c }) } }
+    pub fn girar(&self, x: f32, y: f32, g: f32) { let (s, c) = g.to_radians().sin_cos(); unsafe { self.t().SetTransform(&windows_numerics::Matrix3x2 { M11: c, M12: s, M21: -s, M22: c, M31: x - x * c + y * s + self.org.0, M32: y - x * s - y * c + self.org.1 }) } }
     /// Imagem comum (BGRA com transparencia separada) para desenhar.
     pub fn de_pontos(&self, px: &[u8], w: i32, h: i32) -> Option<ID2D1Bitmap> {
         let p: Vec<u8> = px.chunks_exact(4).flat_map(|c| { let a = c[3] as u32; [(c[0] as u32 * a / 255) as u8, (c[1] as u32 * a / 255) as u8, (c[2] as u32 * a / 255) as u8, c[3]] }).collect();
@@ -347,6 +389,8 @@ impl Ui {
     pub fn soltar(&mut self) { unsafe { self.t().PopAxisAlignedClip() }; self.recorte.pop(); }
 
     /// Foto cobrindo o retangulo com cantos redondos. Falso se nao abriu.
+    /// Abre uma imagem antes da hora, para nao pesar quando a tela aparecer. Devolve se abriu agora.
+    pub fn adiantar(&mut self, arq: &str) -> bool { if self.rt.is_none() || self.imagens.contains_key(arq) { return false; } let b = self.abrir(arq).ok(); self.imagens.insert(arq.into(), b); true }
     pub fn foto(&mut self, arq: &str, q: R, raio: f32) -> bool { self.foto2(arq, q, raio, 1.0) }
     pub fn foto2(&mut self, arq: &str, q: R, raio: f32, op: f32) -> bool {
         if !self.imagens.contains_key(arq) {
@@ -411,8 +455,13 @@ impl Ui {
     }
 
     fn formato(&mut self, tam: f32, peso: u32, al: Al, ic: bool) -> IDWriteTextFormat {
+        let v = FONTE_VEZ.load(std::sync::atomic::Ordering::Relaxed);
+        if v != self.vez { self.vez = v; self.formatos.clear(); }
         self.formatos.entry(((tam * 10.0) as u32, peso, al, ic)).or_insert_with(|| unsafe {
-            let f = self.dw.CreateTextFormat(&HSTRING::from(if ic { "Phosphor-Fill" } else { "Inter" }), &self.fam, DWRITE_FONT_WEIGHT(if ic { 400 } else { peso as i32 }), DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, tam, &HSTRING::from("pt-br")).unwrap();
+            let es = ESTILO.read().unwrap();
+            let propria = !ic && !es.fonte.is_empty();
+            let tam = if ic { tam } else { tam * es.letra };
+            let f = self.dw.CreateTextFormat(&HSTRING::from(if ic { "Phosphor-Fill" } else if propria { es.fonte.as_str() } else { "Inter" }), if propria { None } else { Some(&self.fam) }, DWRITE_FONT_WEIGHT(if ic { 400 } else { peso as i32 }), DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, tam, &HSTRING::from("pt-br")).unwrap();
             let _ = f.SetTextAlignment(match al { Al::E => DWRITE_TEXT_ALIGNMENT_LEADING, Al::C => DWRITE_TEXT_ALIGNMENT_CENTER, Al::D => DWRITE_TEXT_ALIGNMENT_TRAILING });
             f
         }).clone()

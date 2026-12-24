@@ -32,7 +32,7 @@ fn texto(r: Raiz, p: &str, n: &str) -> String {
 }
 
 #[derive(Clone, Default, Debug)]
-pub struct Des { pub nome: String, pub cmd: String, pub versao: String, pub empresa: String, pub pasta: String, pub icone: String, pub data: String, pub tam: u64 }
+pub struct Des { pub nome: String, pub cmd: String, pub versao: String, pub empresa: String, pub pasta: String, pub icone: String, pub data: String, pub tam: u64, pub meu: bool }
 /// A mesma lista de Programas e Recursos.
 pub fn instalados() -> Vec<Des> {
     let mut o = vec![];
@@ -47,7 +47,7 @@ pub fn instalados() -> Vec<Des> {
             let ic = match ic.rfind(',') { Some(i) if ic[i + 1..].trim().parse::<i32>().is_ok() => ic[..i].trim_matches('"').to_string(), _ => ic };
             let d = t("InstallDate");
             let data = if d.len() == 8 && d.bytes().all(|b| b.is_ascii_digit()) { format!("{}/{}/{}", &d[6..], &d[4..6], &d[..4]) } else { String::new() };
-            o.push(Des { nome, cmd, versao: t("DisplayVersion"), empresa: t("Publisher"), pasta: t("InstallLocation").trim_matches('"').trim_end_matches('\\').to_string(), icone: ic, data, tam: reg::dw(r, &q, "EstimatedSize").unwrap_or(0) as u64 * 1024 });
+            o.push(Des { nome, cmd, versao: t("DisplayVersion"), empresa: t("Publisher"), pasta: t("InstallLocation").trim_matches('"').trim_end_matches('\\').to_string(), icone: ic, data, tam: reg::dw(r, &q, "EstimatedSize").unwrap_or(0) as u64 * 1024, meu: r == U });
         }
     }
     o
@@ -200,7 +200,12 @@ pub fn desinstalar(f: &Ficha) -> bool {
     let Some(d) = &f.des else { return abrir("appwiz.cpl", "") };
     let (p, a) = partir(&d.cmd);
     let a = if base(&p).starts_with("msiexec") { a.replacen("/I{", "/X{", 1).replacen("/i{", "/X{", 1).replacen("/I {", "/X {", 1) } else { a };
-    abrir(&p, &a) || abrir("appwiz.cpl", "")
+    // instalado so para este usuario (Discord, por exemplo): como administrador ele nao se acha
+    if d.meu && dentro(&p, &std::env::var("LOCALAPPDATA").unwrap_or_default()) || d.meu && dentro(&p, &std::env::var("APPDATA").unwrap_or_default()) { return abrir(&p, &a) || abrir("appwiz.cpl", ""); }
+    if crate::acoes::abrir_adm(&p, &a) { return true; }
+    // "Nao" na pergunta do Windows e desistencia, nao defeito
+    let desistiu = unsafe { windows::Win32::Foundation::GetLastError() } == windows::Win32::Foundation::ERROR_CANCELLED;
+    desistiu || abrir("appwiz.cpl", "")
 }
 pub fn pesquisar(nome: &str, exe: &str) { let b = base(exe); crate::acoes::abrir(&format!("https://www.google.com/search?q={}", crate::hub::url(&format!("{nome} {b} o que é, é seguro?").replace("  ", " "))), ""); }
 #[cfg(feature = "teste")]

@@ -9,17 +9,19 @@ use std::{cell::Cell, path::{Path, PathBuf}, rc::Rc, time::{Instant, SystemTime}
 pub const EXT: &str = "visual";
 pub enum Tp { B, N(i64, i64), S(&'static [&'static str]), Cor, Fino }
 use Tp::*;
-const ICONES: &[&str] = &["iOS", "Escuro", "Vidro", "Mangá", "Rosa", "Azul", "Lilás", "Menta", "Pêssego", "Pink", "Fogo", "Preto e branco"];
+pub const ICONES: &[&str] = &["iOS", "Escuro", "Vidro", "Mangá", "Rosa", "Azul", "Lilás", "Menta", "Pêssego", "Pink", "Fogo", "Preto e branco"];
 /// O que um visual pode mudar: nome no script, opcao no config e o que aceita. Nada fora daqui passa.
 pub const MAPA: &[(&str, &str, Tp)] = &[
     ("dock.mostrar", "mostra_dock", B), ("dock.tamanho", "dock_tam", N(30, 72)), ("dock.zoom", "dock_zoom", N(0, 100)), ("dock.espaco", "dock_vao", N(0, 24)), ("dock.cantos", "dock_canto", N(0, 100)), ("dock.distancia", "dock_baixo", N(0, 40)),
     ("dock.esconder", "dock_esconder", S(&["nunca", "inteligente", "sempre"])), ("dock.nomes", "dock_nomes", B), ("dock.programas", "dock_programas", B), ("dock.lixeira", "dock_lixeira", B), ("dock.musica", "musica_no_dock", B),
-    ("dock.cor", "dock_cor", Cor), ("dock.cor2", "dock_cor2", Cor), ("dock.borda", "dock_borda", Cor), ("dock.opacidade", "dock_opac", Fino), ("dock.ponto", "dock_ponto", Cor),
+    ("dock.cor", "dock_cor", Cor), ("dock.cor2", "dock_cor2", Cor), ("dock.borda", "dock_borda", Cor), ("dock.opacidade", "dock_opac", Fino), ("dock.ponto", "dock_ponto", Cor), ("dock.lado", "dock_lado", S(&["baixo", "esquerda", "direita"])), ("dock.mouse", "dock_mouse", S(&["lupa", "subir", "luz", "girar", "nada"])), ("dock.abrindo", "dock_pulo", S(&["pular", "crescer", "girar", "piscar", "tremer", "nada"])),
     ("barra.mostrar", "mostra_barra", B), ("barra.relogio", "relogio_barra", B), ("barra.data", "ver_data", B), ("barra.segundos", "ver_segundos", B), ("barra.uso", "ver_uso", B), ("barra.rede", "ver_rede", B), ("barra.titulo", "ver_titulo", B), ("barra.som", "ver_som", B), ("barra.busca", "ver_busca", B), ("barra.central", "ver_central", B), ("barra.wifi", "ver_rede_botao", B), ("barra.setinha", "ver_bandeja", B),
-    ("barra.cor", "barra_cor", Cor), ("barra.cor2", "barra_cor2", Cor), ("barra.opacidade", "barra_opac", Fino),
-    ("ilha.mostrar", "mostra_ilha", B), ("ilha.formato", "ilha_forma", S(&["pilula", "notch"])), ("ilha.fundo", "ilha_cor", S(&["musica", "vidro", "preta"])), ("ilha.letra", "letra", B), ("ilha.clima", "clima", B),
-    ("janelas.animacao", "anim_janelas", B), ("janelas.estilo", "anim_estilo", S(&["genio", "escala"])), ("janelas.transparente", "transp", B), ("janelas.transparencia", "transp_forca", N(40, 100)),
-    ("tema.acento", "acento", Cor), ("tema.modo", "modo", S(&["escuro", "claro"])), ("tema.icones", "tema_icones", S(ICONES)), ("tema.vidro", "vidro", B), ("tema.forca", "forca", N(0, 100)),
+    ("barra.cor", "barra_cor", Cor), ("barra.cor2", "barra_cor2", Cor), ("barra.opacidade", "barra_opac", Fino), ("barra.texto_cor", "barra_texto", Cor), ("barra.borda", "barra_borda", Cor), ("barra.altura", "barra_alt", N(24, 52)), ("barra.forma", "barra_forma", S(&["inteira", "flutuante"])), ("barra.folga", "barra_folga", N(2, 24)), ("barra.cantos", "barra_canto", N(0, 100)),
+    ("ilha.mostrar", "mostra_ilha", B), ("ilha.formato", "ilha_forma", S(&["pilula", "notch"])), ("ilha.fundo", "ilha_cor", S(&["musica", "vidro", "preta", "propria"])), ("ilha.cor", "ilha_tinta", Cor), ("ilha.cor2", "ilha_tinta2", Cor), ("ilha.borda", "ilha_borda", Cor), ("ilha.texto_cor", "ilha_texto", Cor), ("ilha.opacidade", "ilha_opac", N(20, 100)), ("ilha.largura", "ilha_larg", N(260, 600)), ("ilha.letra", "letra", B), ("ilha.clima", "clima", B),
+    ("janelas.animacao", "anim_janelas", B), ("janelas.estilo", "anim_estilo", S(crate::anima::IDS)), ("janelas.abrir", "anim_abre", S(crate::anima::IDS)), ("janelas.fechar", "anim_fecha", S(crate::anima::IDS)), ("janelas.transparente", "transp", B), ("janelas.transparencia", "transp_forca", N(40, 100)),
+    ("tema.acento", "acento", Cor), ("tema.modo", "modo", S(&["escuro", "claro"])), ("tema.icones", "tema_icones", S(ICONES)), ("tema.vidro", "vidro", B), ("tema.forca", "forca", N(0, 100)), ("tema.ritmo", "anim_ritmo", N(40, 250)), ("tema.balanco", "anim_mola", N(0, 100)), ("tema.fonte_tamanho", "fonte_tam", N(80, 125)),
+    ("paineis.cor", "painel_cor", Cor), ("paineis.borda", "painel_borda", Cor), ("paineis.opacidade", "painel_opac", Fino), ("paineis.cantos", "painel_canto", N(0, 180)),
+    ("programas.formato", "prog_forma", S(&["tela", "esquerda", "direita", "menu", "janela", "lista"])), ("programas.passar", "prog_passa", S(&["lado", "baixo"])), ("programas.grade", "prog_grade", S(&["auto", "3x3", "4x3", "4x4", "5x4", "6x4", "7x5", "8x5"])), ("programas.icone", "prog_tam", N(32, 96)), ("programas.colunas", "prog_colunas", N(0, 14)), ("programas.largura", "prog_larg", N(300, 700)), ("programas.lista", "prog_linhas", B), ("programas.cor", "prog_cor", Cor), ("programas.opacidade", "prog_opac", Fino),
 ];
 const NOMES_COR: &[&str] = &["Azul", "Roxo", "Rosa", "Laranja", "Verde", "Gelo", "Grafite"];
 fn cor_boa(s: &str) -> bool { s.len() == 7 && s.starts_with('#') && s[1..].chars().all(|c| c.is_ascii_hexdigit()) }
@@ -36,7 +38,7 @@ fn serve(t: &Tp, k: &str, v: &Value) -> Result<Value, String> {
 const BASE: &str = r##"
 const _o={},_f={};
 const _mk=m=>new Proxy({},{set(a,k,v){const n=m+'.'+String(k);if(_FN.includes(n)){if(typeof v!=='function')throw Error(n+' precisa ser uma função');_f[n]=v}else if(_NM.includes(n)){_o[n]=v}else throw Error(n+' não existe');return true},get(a,k){return _o[m+'.'+String(k)]}});
-const dock=_mk('dock'),barra=_mk('barra'),ilha=_mk('ilha'),janelas=_mk('janelas'),tema=_mk('tema');
+const dock=_mk('dock'),barra=_mk('barra'),ilha=_mk('ilha'),janelas=_mk('janelas'),tema=_mk('tema'),paineis=_mk('paineis'),programas=_mk('programas');
 const pc={cpu:0,memoria:0,baixando:0,enviando:0,},musica={titulo:'',artista:'',tocando:false},hora={h:0,m:0,s:0,dia:1,mes:1,ano:2026,semana:0};
 let t=0;const {sin,cos,abs,min,max,floor,round,sqrt,pow,PI,random}=Math;
 const mistura=(a,b,x)=>{const p=c=>[1,3,5].map(i=>parseInt(c.slice(i,i+2),16));const q=p(a),r=p(b);return '#'+q.map((v,i)=>round(v+(r[i]-v)*min(1,max(0,x))).toString(16).padStart(2,'0')).join('')};
@@ -88,7 +90,7 @@ impl Motor {
     pub fn dados(&self, pc: &Value, mus: &Value, hora: &Value) { let _ = self.pedir(format!("_dados({pc},{mus},{hora});''")); }
 }
 /// `cru`: o erro veio ao carregar, entao a linha da pessoa e a de fora; numa funcao dela, e a de dentro.
-fn limpar_erro(e: &str, cru: bool) -> String {
+pub fn limpar_erro(e: &str, cru: bool) -> String {
     let a = e.lines().next().unwrap_or("erro").trim_start_matches("Error: ").to_string();
     let l: Vec<&str> = e.match_indices("eval_script:").filter_map(|(i, m)| e[i + m.len()..].split(|c: char| !c.is_ascii_digit()).next().filter(|s| !s.is_empty())).collect();
     let a = if a.contains("interrupted") { "demorou demais para responder".into() } else { a };

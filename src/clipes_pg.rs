@@ -188,7 +188,7 @@ impl App {
         let (t, d, c) = if !on { ("Clipes desligados".to_string(), "Guarda os últimos segundos na memória. Só vira arquivo com o atalho".to_string(), 0x8e8e93) }
             else if let Some(x) = e["erro"].as_str() { ("Não deu para gravar neste PC".into(), x.to_string(), AMARELO) }
             else if e["grava"] == true { (format!("Guardando os últimos {:.0} s", e["seg"].as_f64().unwrap_or(0.0)), format!("Aperte {tecla} para salvar · usando {} MB de memória", e["mb"]), VERMELHO) }
-            else if self.pcfg["gr_quando"] == "jogos" { ("Esperando um jogo".into(), format!("Começa sozinho quando um jogo ocupar a tela · {tecla} salva"), VERDE) }
+            else if clipador::aj(&self.pcfg).jogos { ("Esperando um jogo".into(), format!("Começa sozinho quando um jogo ocupar a tela · {tecla} salva"), VERDE) }
             else { ("Começando...".into(), "Leva alguns segundos".into(), AMARELO) };
         self.cartao(u, x, y, w, 72.0);
         let p = if e["grava"] == true && on { 0.55 + 0.45 * (crate::som::agora() * 2.4).sin().abs() as f32 } else { 1.0 };
@@ -400,8 +400,8 @@ impl App {
     }
     fn clp_ajustes(&mut self, u: &mut Ui, x: f32, y: f32, w: f32) -> f32 {
         let mut y = self.clp_estado(u, x, y, w);
-        y = self.grupo_teclas(u, x, y, w, &["clipe"]);
-        y = self.segsp(u, x, y, w, &[("gr_quando", "Quando guardar", "Em jogos usa menos o PC: só liga com algo em tela cheia", &[("sempre", "Sempre"), ("jogos", "Só em jogos")])]);
+        y = self.grupo_teclas(u, x, y, w, &["clipe", "faz:painel"]);
+        y = self.segsp(u, x, y, w, &[("gr_quando", "Quando guardar", "Num jogo em janela, grava só a parte do jogo", &[("sempre", "Tela inteira"), ("jogos", "Só em jogos")])]);
         y = self.segsn(u, x, y, w, &[
             ("gr_seg", "Quanto tempo guardar", "O tamanho de cada clipe", 30, &[(15, "15 s"), (30, "30 s"), (60, "1 min"), (120, "2 min"), (300, "5 min")]),
             ("gr_alt", "Resolução", "", 0, &[(0, "Da tela"), (1440, "1440p"), (1080, "1080p"), (720, "720p")]),

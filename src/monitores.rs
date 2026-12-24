@@ -54,14 +54,16 @@ pub static APPS: Mutex<Option<HashSet<String>>> = Mutex::new(None);
 pub fn avisos() {
     use std::{io::BufRead, os::windows::process::CommandExt, process::{Command, Stdio}};
     std::thread::spawn(|| {
-        let mut espera = 5;
+        let mut curtas = 0u32; // quedas logo depois de abrir
+        let mut passo = String::new();
         loop {
             let t0 = Instant::now();
-            let p = std::env::current_exe().and_then(|e| Command::new(e).arg("--avisos").stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).creation_flags(0x08000000).spawn());
+            let p = std::env::current_exe().and_then(|e| Command::new(e).arg("--avisos").arg(&passo).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).creation_flags(0x08000000).spawn());
             if let Ok(mut p) = p {
                 for l in std::io::BufReader::new(p.stdout.take().unwrap()).lines().map_while(Result::ok) {
                     let Ok(v) = serde_json::from_str::<serde_json::Value>(&l) else { continue };
                     let s = |k: &str| v[k].as_str().unwrap_or("").to_string();
+                    if !v["passo"].is_null() { passo = s("passo"); continue; } // onde ele esta: se cair, da para saber em que
                     if v["lendo"] == true { LENDO.store(true, Relaxed); }
                     if !v["erro"].is_null() { crate::casca::log(&format!("avisos: {}", s("erro"))); }
                     if !v["app"].is_null() {
@@ -70,21 +72,36 @@ pub fn avisos() {
                     }
                 }
                 let c = p.wait().ok().and_then(|s| s.code()).unwrap_or(0);
-                if c != 0 { crate::casca::log(&format!("o leitor de avisos caiu ({c:#x}); abrindo de novo")); }
+                if c != 0 { crate::casca::log(&format!("o leitor de avisos caiu ({c:#x}) em {passo:?} depois de {} s", t0.elapsed().as_secs())); } else { passo.clear(); }
             }
+            curtas = if t0.elapsed().as_secs() > 20 { 0 } else { curtas + 1 };
+            // volta na hora; so desiste por um tempo se nem abrir ele consegue
+            let espera = match curtas { 0..=3 => 1, 4..=8 => 8, _ => 120 };
             // sem leitor, o Windows volta a mostrar os avisos dele
-            if LENDO.swap(false, Relaxed) && espera > 5 { crate::win::faixas(false, &HashSet::new()); }
-            if t0.elapsed().as_secs() > 600 { espera = 5; }
+            if LENDO.swap(false, Relaxed) && espera > 8 { crate::win::faixas(false, &HashSet::new()); }
             std::thread::sleep(Duration::from_secs(espera));
-            espera = (espera * 2).min(600);
         }
     });
 }
 /// Processo `--avisos`: escreve um JSON por linha. Uma linha vazia por volta mostra que a barra ainda escuta; sem ela, sai.
 pub fn leitor() {
-    crate::quedas::calado();
+    crate::quedas::ligar(); // cai de vez em quando dentro do proprio Windows: anota o lugar
     com();
     #[cfg(feature = "teste")] if let Ok(x) = std::env::var("GC_LEITOR") { dizer(&serde_json::json!({"lendo": true})); std::thread::sleep(Duration::from_secs(3)); dizer(&serde_json::json!({"id": "x", "app": "WhatsApp", "titulo": "Maria", "texto": "Bora jogar hoje de noite?"})); std::thread::sleep(Duration::from_secs(3)); if x == "cair" { unsafe { std::ptr::null_mut::<u8>().write_volatile(1); } } loop { dizer(&serde_json::Value::Null); std::thread::sleep(Duration::from_millis(900)); } }
+    match crate::avisos_db::Banco::abrir() {
+        Ok(mut b) => {
+            crate::casca::log("avisos: lendo do banco do Windows");
+            dizer(&serde_json::json!({"passo": "banco"}));
+            dizer(&serde_json::json!({"lendo": true}));
+            let mut ruim = 0;
+            while ruim < 20 {
+                std::thread::sleep(Duration::from_millis(700));
+                dizer(&serde_json::Value::Null);
+                match b.novos() { Ok(l) => { ruim = 0; for a in l { dizer(&serde_json::json!({"id": a.id, "app": a.app, "titulo": a.titulo, "texto": a.texto})); } } Err(e) => { ruim += 1; if ruim == 20 { crate::casca::log(&format!("avisos: o banco parou de responder: {e}")); } } }
+            }
+        }
+        Err(e) => crate::casca::log(&format!("avisos: {e}; usando o leitor antigo")),
+    }
     if let Err(e) = ler_avisos() { dizer(&serde_json::json!({"erro": e.message()})); }
 }
 fn dizer(v: &serde_json::Value) {
@@ -92,28 +109,54 @@ fn dizer(v: &serde_json::Value) {
     let mut o = std::io::stdout();
     if writeln!(o, "{}", if v.is_null() { String::new() } else { v.to_string() }).and_then(|_| o.flush()).is_err() { std::process::exit(0); }
 }
+/// O que ja foi lido, para um aviso nao se perder se o leitor cair no meio dele.
+fn lidos() -> std::path::PathBuf { crate::ajustes::dados().join("avisos_lidos.json") }
 fn ler_avisos() -> windows::core::Result<()> {
     use windows::UI::Notifications::{Management::*, NotificationKinds};
     let l = UserNotificationListener::Current()?;
     if l.RequestAccessAsync()?.get()? != UserNotificationListenerAccessStatus::Allowed { return Err(E_ACCESSDENIED.into()); }
-    let todos = || -> windows::core::Result<Vec<windows::UI::Notifications::UserNotification>> { let v = l.GetNotificationsAsync(NotificationKinds::Toast)?.get()?; Ok((0..v.Size()?).filter_map(|i| v.GetAt(i).ok()).collect()) };
-    let mut vistos: HashSet<u32> = todos()?.iter().filter_map(|n| n.Id().ok()).collect();
+    let passo = |s: &str| dizer(&serde_json::json!({"passo": s}));
+    // o que derrubou o leitor da ultima vez: "app 123" quer dizer que foi ao perguntar de quem era o aviso 123
+    let ruim = std::env::args().nth(2).unwrap_or_default();
+    let (rq, ri) = ruim.split_once(' ').map_or((ruim.as_str(), 0), |(a, b)| (a, b.parse::<u32>().unwrap_or(0)));
+    let todos = || -> windows::core::Result<Vec<windows::UI::Notifications::UserNotification>> { passo("lista"); let v = l.GetNotificationsAsync(NotificationKinds::Toast)?.get()?; Ok((0..v.Size()?).filter_map(|i| v.GetAt(i).ok()).collect()) };
+    let novo = std::fs::metadata(lidos()).and_then(|m| m.modified()).ok().and_then(|m| m.elapsed().ok()).is_some_and(|d| d.as_secs() < 90);
+    let guardados: Option<HashSet<u32>> = std::fs::read_to_string(lidos()).ok().filter(|_| novo && !ruim.is_empty()).and_then(|s| serde_json::from_str(&s).ok());
+    let mut vistos: HashSet<u32> = match guardados { Some(g) => g, None => todos()?.iter().filter_map(|n| n.Id().ok()).collect() };
     dizer(&serde_json::json!({"lendo": true}));
+    let mut gravou = Instant::now();
     loop {
         std::thread::sleep(Duration::from_millis(900));
         dizer(&serde_json::Value::Null);
         let t = todos()?;
         let ids: HashSet<u32> = t.iter().filter_map(|n| n.Id().ok()).collect();
-        for n in t.iter().filter(|n| n.Id().is_ok_and(|i| !vistos.contains(&i))) {
+        for n in &t {
+            let Ok(i) = n.Id() else { continue };
+            if vistos.contains(&i) { continue; }
+            let pula = |q: &str| ri == i && rq == q;
             let mut x: Vec<String> = vec![];
-            if let Ok(b) = n.Notification().and_then(|n| n.Visual()).and_then(|v| v.Bindings()) { for i in 0..b.Size().unwrap_or(0) { if let Ok(t) = b.GetAt(i).and_then(|b| b.GetTextElements()) { for k in 0..t.Size().unwrap_or(0) { if let Ok(s) = t.GetAt(k).and_then(|t| t.Text()) { x.push(s.to_string()); } } } } }
-            let a = n.AppInfo().ok();
-            let app = a.as_ref().and_then(|a| a.DisplayInfo().ok()).and_then(|d| d.DisplayName().ok()).map(|s| s.to_string()).unwrap_or_default();
-            let id = a.as_ref().and_then(|a| a.AppUserModelId().ok()).map(|s| s.to_string()).unwrap_or_default();
+            if !pula("texto") {
+                passo(&format!("texto {i}"));
+                if let Ok(b) = n.Notification().and_then(|n| n.Visual()).and_then(|v| v.Bindings()) { for i in 0..b.Size().unwrap_or(0) { if let Ok(t) = b.GetAt(i).and_then(|b| b.GetTextElements()) { for k in 0..t.Size().unwrap_or(0) { if let Ok(s) = t.GetAt(k).and_then(|t| t.Text()) { x.push(s.to_string()); } } } } }
+            }
+            let (mut app, mut id) = (String::new(), String::new());
+            if !pula("app") && !pula("nome") {
+                passo(&format!("app {i}"));
+                if let Ok(a) = n.AppInfo() {
+                    id = a.AppUserModelId().map(|s| s.to_string()).unwrap_or_default();
+                    passo(&format!("nome {i}"));
+                    app = a.DisplayInfo().and_then(|d| d.DisplayName()).map(|s| s.to_string()).unwrap_or_default();
+                }
+            }
+            passo("solta");
+            vistos.insert(i);
+            let _ = std::fs::write(lidos(), serde_json::json!(vistos).to_string());
             let titulo = x.first().cloned().unwrap_or_default();
             if !app.is_empty() || !titulo.is_empty() { dizer(&serde_json::json!({"id": id, "app": if app.is_empty() { "Windows".into() } else { app }, "titulo": titulo, "texto": x.get(1).cloned().unwrap_or_default()})); }
         }
-        vistos = ids;
+        if vistos != ids || gravou.elapsed().as_secs() > 45 { vistos = ids; gravou = Instant::now(); let _ = std::fs::write(lidos(), serde_json::json!(vistos).to_string()); }
+        drop(t);
+        passo("parado");
     }
 }
 

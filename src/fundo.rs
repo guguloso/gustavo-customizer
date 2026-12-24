@@ -26,7 +26,7 @@ pub const TECLAS: &[Tecla] = &[
     ("gravar", "Gravar a tela", "Aperte de novo para parar", 3, 0x47),
     ("gravar_area", "Gravar uma área", "Aperte de novo para parar", 7, 0x47),
     ("cor", "Conta-gotas", "Copia a cor de qualquer ponto da tela", 3, 0x43),
-    ("clipe", "Salvar um clipe", "Guarda os últimos segundos do jogo ou da tela", 0, 0x77),
+    ("clipe", "Salvar um clipe", "Guarda os últimos segundos do jogo ou da tela", 1, 0x79),
     // terminal (13 a 15)
     ("terminal", "Terminal suspenso", "Desce do topo da tela e some com a mesma tecla", 3, 0x54),
     ("terminal_novo", "Abrir o terminal", "", 0, 0),
@@ -53,8 +53,18 @@ pub const TECLAS: &[Tecla] = &[
     ("memoria", "Liberar memória", "", 0, 0),
     ("bloquear", "Bloquear o PC", "", 0, 0),
     ("apagar_tela", "Apagar o monitor", "Volta ao mexer o mouse", 0, 0),
+    // abrir (35 a 53)
+    ("abre:programas", "Programas", "A tela com todos os programas", 0, 0), ("abre:central", "Central de controle", "", 0, 0), ("abre:som", "Painel de som", "", 0, 0), ("abre:apps_fundo", "Apps em segundo plano", "A setinha da barra", 0, 0), ("abre:avisos", "Central de avisos do Windows", "", 0, 0),
+    ("pg:geral", "Configurações do app", "Página Geral", 0, 0), ("pg:aparencia", "Aparência", "", 0, 0), ("pg:estilo", "Estilo", "Cores e formas de tudo", 0, 0), ("pg:animacoes", "Animações", "", 0, 0), ("pg:plugins", "Plugins", "", 0, 0), ("pg:visuais", "Visuais", "", 0, 0), ("pg:papel", "Biblioteca de papéis", "", 0, 0), ("pg:descobrir", "Descobrir papéis", "", 0, 0), ("pg:letras", "Letras", "", 0, 0), ("pg:galeria", "Galeria de clipes", "", 0, 0), ("pg:loja", "Loja", "", 0, 0), ("pg:atalhos", "Esta tela de atalhos", "", 0, 0), ("pg:otimizar", "Otimizar", "", 0, 0), ("abre:energia", "Menu de energia", "Reiniciar e desligar", 0, 0),
+    // personalizar (54 a 63)
+    ("faz:prog_forma", "Trocar o formato dos Programas", "Passa pelos seis formatos", 0, 0), ("faz:dock_lado", "Trocar o lado do dock", "Embaixo, esquerda, direita", 0, 0), ("faz:visual_prox", "Próximo visual", "", 0, 0), ("faz:acento_prox", "Próxima cor de destaque", "", 0, 0), ("faz:icones_prox", "Próximo estilo de ícones", "", 0, 0), ("faz:anim_prox", "Próxima animação de minimizar", "", 0, 0), ("faz:vidro_geral", "Vidro fosco", "Liga ou desliga", 0, 0), ("faz:alttab", "Alt+Tab novo", "Liga ou desliga", 0, 0), ("faz:dock_nomes", "Nomes no dock", "Mostra ou esconde", 0, 0), ("faz:reiniciar", "Reiniciar a barra", "Se algo travar", 0, 0),
+    // musica e som (64 a 72)
+    ("faz:letra", "Letra da música", "Mostra ou esconde", 0, 0), ("faz:letra_mais", "Adiantar a letra", "0,25 s por aperto, só nesta música", 0, 0), ("faz:letra_menos", "Atrasar a letra", "0,25 s por aperto, só nesta música", 0, 0), ("faz:letra_procurar", "Procurar a letra de novo", "", 0, 0), ("faz:clipes", "Videoclipe da música", "Liga ou desliga", 0, 0), ("faz:vol_mais", "Aumentar o volume", "", 0, 0), ("faz:vol_menos", "Diminuir o volume", "", 0, 0), ("faz:mudo", "Som do PC mudo", "", 0, 0), ("faz:perturbe", "Não perturbe", "", 0, 0),
+    ("faz:painel", "Painel de captura", "Replay, gravação, clipe e print por cima do jogo", 3, 0x5a),
+    // tela e janela (74 a 81)
+    ("faz:brilho_mais", "Aumentar o brilho", "", 0, 0), ("faz:brilho_menos", "Diminuir o brilho", "", 0, 0), ("faz:bt", "Bluetooth", "Liga ou desliga", 0, 0), ("faz:aviao", "Modo avião", "Liga ou desliga", 0, 0), ("faz:fechar_janela", "Fechar a janela", "A que está na frente", 0, 0), ("faz:minimizar_janela", "Minimizar a janela", "Com a animação escolhida", 0, 0), ("faz:maximizar_janela", "Maximizar ou restaurar", "", 0, 0), ("faz:mostrar_mesa", "Mostrar a área de trabalho", "", 0, 0),
 ];
-pub const GRUPOS: &[(&str, usize, usize)] = &[("Papel de parede", 0, 6), ("Print, gravação e clipes", 6, 13), ("Terminal", 13, 16), ("Janelas", 16, 21), ("Gustavo Customizer", 21, 28), ("Sistema", 28, 35)];
+pub const GRUPOS: &[(&str, usize, usize)] = &[("Papel de parede", 0, 6), ("Print, gravação e clipes", 6, 13), ("Terminal", 13, 16), ("Janelas", 16, 21), ("Gustavo Customizer", 21, 28), ("Sistema", 28, 35), ("Abrir", 35, 54), ("Trocar o visual", 54, 64), ("Música e som", 64, 73), ("Captura no jogo", 73, 74), ("Tela e janelas", 74, 82)];
 /// Atalhos criados pela pessoa: abrem um programa, pasta ou site.
 pub fn meus(c: &Value) -> Vec<Value> { c["meus_atalhos"].as_array().cloned().unwrap_or_default() }
 const MEUS: i32 = 200;
@@ -91,7 +101,7 @@ fn registrar(h: HWND, c: &Value) {
         let (m, v) = tecla(c, t.0);
         unsafe {
             let _ = UnregisterHotKey(Some(h), i as i32 + 1);
-            if v != 0 && c["atalhos"] != false && (t.0 != "clipe" || c["gr_on"] == true) && RegisterHotKey(Some(h), i as i32 + 1, HOT_KEY_MODIFIERS(m) | MOD_NOREPEAT, v).is_err() { falhas.push(t.0); }
+            if v != 0 && c["atalhos"] != false && RegisterHotKey(Some(h), i as i32 + 1, HOT_KEY_MODIFIERS(m) | MOD_NOREPEAT, v).is_err() { falhas.push(t.0); }
         }
     }
     let mut falhas: Vec<String> = falhas.iter().map(|s| s.to_string()).collect();
@@ -180,9 +190,14 @@ fn apertou(i: usize) {
         "mudo" => { let c = regras::ler(); regras::por("mudo", json!(c["mudo"] == false)); }
         "print" => eu(&["--print", "area"]), "print_tela" => eu(&["--print", "tela"]), "print_janela" => eu(&["--print", "janela"]), "cor" => eu(&["--print", "cor"]),
         "gravar" => eu(&["--gravar"]), "gravar_area" => eu(&["--gravar", "area"]), "app" => eu(&[]), "clipe" => crate::clipador::clipar(),
+        "faz:painel" => eu(&["--painel"]),
+        k if k.starts_with("pg:") => eu(&["--pagina", &k[3..]]),
+        k if k.starts_with("abre:") || k.starts_with("faz:") => a_barra(k.split_once(':').unwrap().1),
         k => acoes::fazer(k),
     }
 }
+/// Pede algo para a barra, que e outro processo. Varios pedidos seguidos entram em fila.
+pub fn a_barra(p: &str) { use std::io::Write; if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(crate::ajustes::dados().join("pedido.txt")) { let _ = writeln!(f, "{p}"); } }
 /// Outro processo deste mesmo programa, podendo vir para a frente.
 pub fn eu(a: &[&str]) { if let Ok(e) = std::env::current_exe() { if let Ok(p) = std::process::Command::new(e).args(a).spawn() { unsafe { let _ = AllowSetForegroundWindow(p.id()); } } } }
 impl Est {
@@ -237,7 +252,7 @@ extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
         match m {
             WM_TIMER => { if let Some(s) = st() { s.tique(h); } }
-            WM_HOTKEY => { if let Some(s) = st() { s.troca = Instant::now(); } if wp.0 as i32 >= MEUS { if let Some(x) = meus(&regras::ler()).get(wp.0 - MEUS as usize) { let a = x["alvo"].as_str().unwrap_or("").to_string(); acoes::abrir(&a, ""); } } else { apertou((wp.0 as usize).wrapping_sub(1)); } }
+            WM_HOTKEY => { if let Some(s) = st() { s.troca = Instant::now(); } if wp.0 as i32 >= MEUS { if let Some(x) = meus(&regras::ler()).get(wp.0 - MEUS as usize) { let a = x["alvo"].as_str().unwrap_or("").to_string(); if a.starts_with("plugin:") { a_barra(&a); } else { acoes::abrir(&a, ""); } } } else { apertou((wp.0 as usize).wrapping_sub(1)); } }
             SOLTAR => { for i in 0..TECLAS.len() { let _ = UnregisterHotKey(Some(h), i as i32 + 1); } for i in 0..40 { let _ = UnregisterHotKey(Some(h), MEUS + i); } }
             RELER => registrar(h, &regras::ler()),
             WM_POWERBROADCAST => { regras::energia_msg(wp, lp); return LRESULT(1); }

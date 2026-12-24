@@ -23,6 +23,8 @@ fn tempo() -> f64 { let t = TEMPO.lock().unwrap(); t.0 + t.1.map_or(0.0, |i| ago
 fn pausar(p: bool) { let mut t = TEMPO.lock().unwrap(); let q = agora(); if p { if let Some(i) = t.1.take() { t.0 += q - i; } } else if t.1.is_none() { t.1 = Some(q); } PAUSA.store(p, Relaxed); }
 
 /// O atalho de gravar tambem para uma gravacao aberta.
+pub static PAUSADA: &str = "gravando_pausa";
+pub fn pausar_aberta() { unsafe { if let Ok(h) = FindWindowW(w!("VisualCleanGrava"), None) { if !h.is_invalid() { let _ = PostMessageW(Some(h), WM_APP + 2, WPARAM(0), LPARAM(0)); } } } }
 pub fn parar_aberta() -> bool { unsafe { FindWindowW(w!("VisualCleanGrava"), None).is_ok_and(|h| !h.is_invalid() && PostMessageW(Some(h), WM_APP + 1, WPARAM(0), LPARAM(0)).is_ok()) } }
 pub fn tela() {
     if parar_aberta() { return; }
@@ -332,7 +334,7 @@ fn trabalhar(q: [i32; 4], cf: Value) -> String {
 }
 
 // controle na tela -----------------------------------------------------
-struct Pil { ui: Ui, im: Imagem, e: f32, x: i32, y: i32, conta: f64, arr: Option<(i32, i32, i32, i32)>, feito: Arc<Mutex<Option<String>>>, q: [i32; 4], cf: Value, borda: HWND, comecou: bool }
+struct Pil { ui: Ui, im: Imagem, e: f32, x: i32, y: i32, conta: f64, arr: Option<(i32, i32, i32, i32)>, feito: Arc<Mutex<Option<String>>>, q: [i32; 4], cf: Value, borda: HWND, comecou: bool, dito: u64, pilula: bool }
 static mut P: Option<Pil> = None;
 #[allow(static_mut_refs)]
 fn pl() -> Option<&'static mut Pil> { unsafe { P.as_mut() } }
@@ -369,9 +371,9 @@ pub fn gravar(q: [i32; 4]) {
         im.medir((232.0 * e) as i32, (64.0 * e) as i32);
         let (x, y) = (mon.left + (mon.right - mon.left - im.w) / 2, mon.bottom - im.h - (96.0 * e) as i32);
         let conta = regras::n(&cf, "video_conta", 3).clamp(0, 10) as f64;
-        P = Some(Pil { ui, im, e, x, y, conta: agora() + conta, arr: None, feito: Arc::new(Mutex::new(None)), q, cf, borda, comecou: false });
+        P = Some(Pil { ui, im, e, x, y, conta: agora() + conta, arr: None, feito: Arc::new(Mutex::new(None)), q, pilula: cf["video_pilula"] == true, cf, borda, comecou: false, dito: u64::MAX });
         pl().unwrap().tique(h);
-        let _ = ShowWindow(h, SW_SHOWNOACTIVATE);
+        if conta > 0.0 || pl().unwrap().pilula { let _ = ShowWindow(h, SW_SHOWNOACTIVATE); }
         SetTimer(Some(h), 1, 100, None);
         let mut m = MSG::default();
         while GetMessageW(&mut m, None, 0, 0).as_bool() { DispatchMessageW(&m); }
@@ -384,10 +386,16 @@ impl Pil {
     fn tique(&mut self, h: HWND) {
         if !self.comecou && agora() >= self.conta {
             self.comecou = true;
+            if !self.pilula { // nada na tela enquanto grava: o tempo e o parar ficam no painel de captura
+                unsafe { let _ = ShowWindow(h, SW_HIDE); }
+                let t = |k: &str| crate::fundo::nome(crate::fundo::tecla(&self.cf, k));
+                if self.cf["print_aviso"] != false { crate::fundo::eu(&["--clipe-aviso", "grava", &format!("Gravando\n{} para ver o tempo ou parar", t("faz:painel"))]); }
+            }
             let (f, q, c) = (self.feito.clone(), self.q, self.cf.clone());
             let hh = h.0 as isize;
             std::thread::spawn(move || { let s = trabalhar(q, c); *f.lock().unwrap() = Some(s); unsafe { let _ = PostMessageW(Some(HWND(hh as *mut _)), WM_CLOSE, WPARAM(0), LPARAM(0)); } });
         }
+        if self.comecou && !self.pilula { let t = tempo() as u64; if t != self.dito { self.dito = t; let _ = std::fs::write(crate::ajustes::dados().join("gravando.txt"), t.to_string()); } return; }
         let e = self.e;
         let u = &mut self.ui;
         if u.comecar_em(self.im.dc, self.im.w, self.im.h, e * 96.0).is_err() { return; }
@@ -407,6 +415,7 @@ impl Pil {
             let pulso = if p { 0.35 } else { 0.65 + 0.35 * (agora() * 3.0).sin() as f32 };
             u.bola(q.x + 24.0, q.y + 24.0, 6.0, Cor(0xff3b30, pulso));
             let t = tempo() as u64;
+            if t != self.dito { self.dito = t; let _ = std::fs::write(crate::ajustes::dados().join("gravando.txt"), t.to_string()); }
             u.txt(r(q.x + 42.0, q.y, 80.0, 48.0), &if t >= 3600 { format!("{}:{:02}:{:02}", t / 3600, t / 60 % 60, t % 60) } else { format!("{:02}:{:02}", t / 60, t % 60) }, 16.0, 600, Cor(0xfffffe, if p { 0.55 } else { 1.0 }), Al::E);
             let b = r(q.x + q.w - 88.0, q.y + 6.0, 36.0, 36.0);
             let (s, c) = u.area(b);
@@ -439,9 +448,9 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
         WM_LBUTTONDOWN => { j.ui.mouse = pt; j.ui.baixo = true; if !j.ui.mao { let _ = GetCursorPos(&mut p); j.arr = Some((p.x, p.y, j.x, j.y)); } windows::Win32::UI::Input::KeyboardAndMouse::SetCapture(h); }
         WM_LBUTTONUP => { let _ = windows::Win32::UI::Input::KeyboardAndMouse::ReleaseCapture(); j.ui.baixo = false; if j.arr.take().is_none() { j.ui.clique = true; } j.tique(h); }
         x if x == WM_APP + 1 => j.parar(h),
-        x if x == WM_APP + 2 => { if j.comecou { pausar(!PAUSA.load(Relaxed)); } }
+        x if x == WM_APP + 2 => { if j.comecou { let v = !PAUSA.load(Relaxed); pausar(v); let p = crate::ajustes::dados().join(PAUSADA); if v { let _ = std::fs::write(p, ""); } else { let _ = std::fs::remove_file(p); } } }
         WM_CLOSE => { let _ = DestroyWindow(h); }
-        WM_DESTROY => { if !j.borda.is_invalid() { let _ = DestroyWindow(j.borda); } PostQuitMessage(0); }
+        WM_DESTROY => { let _ = std::fs::remove_file(crate::ajustes::dados().join(PAUSADA)); if !j.borda.is_invalid() { let _ = DestroyWindow(j.borda); } PostQuitMessage(0); }
         _ => return DefWindowProcW(h, m, wp, lp),
     }
     LRESULT(0)

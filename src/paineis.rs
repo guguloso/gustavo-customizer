@@ -57,7 +57,7 @@ pub fn quadro(c: &mut Casca) -> bool {
         }
         let q = r(8.0, 8.0, w - 16.0, h - 16.0);
         sombra(u, q, 18.0, 8, 0.027);
-        u.ret(q, 18.0, Cor(0x1c1c1f, 0.97)); u.borda(q, 18.0, Cor(BR, 0.13), 1.0);
+        painel(u, q, 18.0, Cor(0x1c1c1f, 0.97));
         let hv = |u: &Ui, q: R| Cor(BR, if q.tem(u.mouse) { 0.12 } else { 0.067 });
         if tipo == 3 { return crate::bandeja::desenhar(u, &bj, bap, w, h); }
         {
@@ -152,7 +152,7 @@ fn menu_quadro(c: &mut Casca) -> bool {
     m.f.pintar(&mut c.ui, dt, |u, _, _| {
         let q = r(8.0, 8.0, w - 16.0, h - 16.0);
         sombra(u, q, 10.0, 8, 0.03);
-        u.ret(q, 10.0, Cor(0x1c1c1f, 0.98)); u.borda(q, 10.0, Cor(BR, 0.13), 1.0);
+        painel(u, q, 10.0, Cor(0x1c1c1f, 0.98));
         let mut y = q.y + 5.0;
         for (k, (t, a)) in l.iter().enumerate() {
             let i = r(q.x + 5.0, y, q.w - 10.0, alt(t));

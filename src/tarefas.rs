@@ -116,7 +116,7 @@ pub fn quadro(c: &mut Casca) -> bool {
     unsafe { &mut *fl }.pintar(&mut c.ui, dt, |u, _, _| {
         let q = r(12.0, 12.0, L - 24.0, A - 24.0);
         for k in 0..12 { let k = k as f32; u.ret(r(q.x - k, q.y - k + 3.0, q.w + 2.0 * k, q.h + k + (k + 2.0).min(12.0) - 3.0), 13.0 + k, Cor(1, 0.024)); }
-        u.ret(q, 13.0, Cor(0x1c1c1f, 1.0)); u.borda(q, 13.0, Cor(BR, 0.157), 1.0);
+        painel(u, q, 13.0, Cor(0x1c1c1f, 1.0));
         u.bola(34.0, 34.0, 6.5, Cor(0xff5f57, 1.0)); u.ico(34.0, 34.0, 7.0, ic::XIS, Cor(0x5a0000, 0.67));
         u.txt(r(56.0, 24.0, 240.0, 32.0), "Tarefas", 18.0, 700, Cor(BR, 0.96), Al::E);
         let cp = r(L - 262.0, 26.0, 232.0, 30.0);

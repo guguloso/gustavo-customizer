@@ -1,6 +1,6 @@
 //! Musica que esta tocando: titulo, capa, posicao, comandos, letra sincronizada (lrclib) e o videoclipe da pasta.
 use crate::casca::{avisar, Ev};
-use crate::{papel::pedir, som::agora};
+use crate::som::agora;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::io::{BufRead, Write};
@@ -15,11 +15,13 @@ use windows::Win32::System::SystemInformation::GetSystemTimePreciseAsFileTime;
 
 #[derive(Clone, Copy, PartialEq, Debug, Default)] pub enum Est { #[default] Nada, Pausa, Toca }
 #[derive(Clone, Default)]
-pub struct Faixa { pub est: Est, pub titulo: String, pub artista: String, pub capa: Option<Arc<Vec<u8>>>, pub dur: f64, base: f64, quando: f64, pub preso: bool, pub letra: Arc<Vec<(f64, String)>> }
+pub struct Faixa { pub est: Est, pub titulo: String, pub artista: String, pub capa: Option<Arc<Vec<u8>>>, pub dur: f64, base: f64, quando: f64, pub preso: bool, pub ajuste: f64, pub letra: Arc<Vec<(f64, String)>> }
 impl Faixa {
     pub fn pos(&self) -> f64 { let p = if self.est == Est::Toca && !self.preso { self.base + agora() - self.quando } else { self.base }; if self.dur > 0.0 { p.clamp(0.0, self.dur) } else { p.max(0.0) } }
     /// Verso de agora: indice ou -1.
-    pub fn linha(&self) -> i32 { let p = self.pos() + 0.3; self.letra.iter().take_while(|l| l.0 <= p).count() as i32 - 1 }
+    /// Mudou o tempo: mostra ja, sem esperar o player.
+    pub fn ir(&mut self, t: f64) { self.base = t; self.quando = agora(); }
+    pub fn linha(&self) -> i32 { let p = self.pos() + 0.3 + self.ajuste + ADIANTA.load(Relaxed) as f64 / 1000.0; self.letra.iter().take_while(|l| l.0 <= p).count() as i32 - 1 }
 }
 pub static F: Mutex<Option<Faixa>> = Mutex::new(None);
 pub fn faixa() -> Faixa { F.lock().unwrap().clone().unwrap_or_default() }
@@ -30,6 +32,13 @@ pub fn manda(c: Cmd) { if let Some(t) = CMD.get() { let _ = t.send(c); } }
 pub fn sem_acento(t: &str) -> String { t.to_lowercase().chars().map(|c| match c { 'á' | 'à' | 'â' | 'ã' | 'ä' => 'a', 'é' | 'ê' | 'è' | 'ë' => 'e', 'í' | 'ì' | 'ï' | 'î' => 'i', 'ó' | 'ô' | 'õ' | 'ò' | 'ö' => 'o', 'ú' | 'ü' | 'ù' | 'û' => 'u', 'ç' => 'c', 'ñ' => 'n', c => c }).collect() }
 pub fn chave(t: &str) -> String { sem_acento(t).chars().filter(|c| c.is_ascii_alphanumeric()).collect() }
 /// Tira (Official Video), feat., prod. e afins, que atrapalham a busca.
+/// Ajuste geral da letra, em milesimos (a pessoa escolhe).
+pub static ADIANTA: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
+use std::sync::atomic::Ordering::Relaxed;
+/// Pede para a barra procurar a letra de novo (pode vir da janela do app, que e outro processo).
+pub fn reler_letra() { let _ = std::fs::write(crate::ajustes::dados().join("letra_reler"), ""); }
+/// Deixa escrito o que toca e de onde veio a letra, para o app mostrar.
+fn contar(n: &Faixa, de: &str, achou: Option<usize>) { let _ = std::fs::write(crate::ajustes::dados().join("letra_atual.json"), json!({"titulo": n.titulo, "artista": n.artista, "de": de, "versos": achou}).to_string()); }
 pub fn limpar(t: &str) -> String {
     let (mut o, mut d) = (String::new(), 0);
     for c in t.chars() { match c { '(' | '[' => { d += 1; o.push(' '); } ')' | ']' => d = (d - 1i32).max(0), c if d == 0 => o.push(c), _ => {} } }
@@ -41,35 +50,13 @@ pub fn limpar(t: &str) -> String {
     }
     v.join(" ").trim_matches([' ', '-', '|']).to_string()
 }
-fn lrc(t: &str) -> Vec<(f64, String)> {
-    let mut v: Vec<(f64, String)> = t.lines().filter_map(|l| { let (a, b) = l.strip_prefix('[')?.split_once(']')?; let (m, s) = a.split_once(':')?; Some((m.parse::<f64>().ok()? * 60.0 + s.parse::<f64>().ok()?, b.trim().to_string())) }).collect();
-    v.sort_by(|a, b| a.0.total_cmp(&b.0));
-    v
-}
-/// `None` quando nao deu para perguntar; vazio quando a musica nao tem letra sincronizada.
-fn buscar(artista: &str, titulo: &str, dur: f64) -> Option<Vec<(f64, String)>> {
-    let art = limpar(artista.trim_end_matches(" - Topic").trim_end_matches("VEVO"));
-    let tit = limpar(titulo);
-    let mut pares = if let Some((a, b)) = tit.split_once(" - ") { vec![(a.to_string(), b.to_string()), (art.clone(), b.to_string()), (art.clone(), tit.clone())] } else { vec![(art.clone(), tit.clone())] };
-    let pri = art.split([',', '&']).next().unwrap_or("").split(" x ").next().unwrap_or("").split(" e ").next().unwrap_or("").trim().to_string();
-    if pri != art { let t = pares[0].1.clone(); pares.push((pri, t)); }
-    let u = crate::hub::url;
-    let mut ok = false;
-    let corta = |s: &str| chave(s).chars().take(6).collect::<String>();
-    for (a, t) in pares {
-        if t.is_empty() { continue; }
-        for q in [format!("track_name={}&artist_name={}", u(&t), u(&a)), format!("q={}", u(&format!("{a} {t}")))] {
-            let Ok(r) = pedir("GET", &format!("https://lrclib.net/api/search?{q}"), "", &[], 4 << 20, &|_, _| ()) else { continue };
-            let Ok(Value::Array(l)) = serde_json::from_slice(&r.corpo) else { continue };
-            ok = true;
-            let s = |x: &Value, k: &str| chave(x[k].as_str().unwrap_or(""));
-            let mut b: Vec<&Value> = l.iter().filter(|x| x["syncedLyrics"].as_str().is_some_and(|s| !s.is_empty()) && { let (n, m) = (s(x, "trackName"), chave(&t)); n.contains(&m) || m.contains(&n) } && { let (n, m) = (s(x, "artistName"), chave(&a)); n.contains(&corta(&a)) || m.contains(&n.chars().take(6).collect::<String>()) }).collect();
-            let d = |x: &Value| (x["duration"].as_f64().unwrap_or(0.0) - dur).abs();
-            if dur > 0.0 { b.retain(|x| d(x) < 12.0); b.sort_by(|x, y| d(x).total_cmp(&d(y))); }
-            if let Some(x) = b.first() { return Some(lrc(x["syncedLyrics"].as_str().unwrap())); }
-        }
-    }
-    ok.then(Vec::new)
+/// "Dois Lados - Remix" vira "Dois Lados" e "Remix". So quando o fim e mesmo uma versao, e nao parte do nome.
+pub fn versao(t: &str) -> (String, String) {
+    const V: [&str; 14] = ["remix", "ao vivo", "live", "remaster", "acustico", "acoustic", "radio edit", "edit", "version", "versao", "deluxe", "bonus track", "single", "extended"];
+    let e = |x: &str| { let x = sem_acento(x); V.iter().any(|v| x.contains(v)) };
+    if let Some((a, b)) = t.rsplit_once(" - ") { if e(b) && !a.trim().is_empty() { return (a.trim().into(), b.trim().into()); } }
+    if let (Some(k), true) = (t.rfind(['(', '[']), t.trim_end().ends_with([')', ']'])) { if k > 0 && e(&t[k..]) { return (t[..k].trim().into(), t[k..].trim_matches(['(', ')', '[', ']', ' ']).into()); } }
+    (t.trim().into(), String::new())
 }
 fn agora_win() -> i64 { let f = unsafe { GetSystemTimePreciseAsFileTime() }; ((f.dwHighDateTime as i64) << 32) | f.dwLowDateTime as i64 }
 /// Espera a resposta do player sem ficar preso se ele travou.
@@ -151,7 +138,7 @@ pub fn ligar() {
 fn fingir(t: &str, rx: &Receiver<Cmd>) {
     if let Some(q) = t.strip_prefix('@') { return fingir_de(q, rx); }
     let p: Vec<&str> = t.split('|').collect();
-    let mut f = Faixa { est: Est::Toca, titulo: p[0].into(), artista: p[1].into(), capa: std::fs::read(p[2]).ok().map(Arc::new), dur: 187.0, base: 41.0, quando: agora(), preso: false, letra: Arc::new((0..60).map(|k| (k as f64 * 3.0, format!("Verso de teste numero {k} da letra"))).collect()) };
+    let mut f = Faixa { est: Est::Toca, titulo: p[0].into(), artista: p[1].into(), capa: std::fs::read(p[2]).ok().map(Arc::new), dur: 187.0, base: 41.0, quando: agora(), preso: false, ajuste: 0.0, letra: Arc::new((0..60).map(|k| (k as f64 * 3.0, format!("Verso de teste numero {k} da letra"))).collect()) };
     std::thread::sleep(Duration::from_secs(3));
     let c = crate::ic::SOL;
     avisar(Ev::Clima(Box::new(crate::monitores::Tempo { cidade: "São Paulo".into(), temp: "24°".into(), desc: "Poucas nuvens", icone: c, horas: (0..5).map(|h| (format!("{}h", 14 + h), format!("{}°", 24 - h), c)).collect() })));
@@ -175,7 +162,7 @@ fn fingir_de(q: &str, rx: &Receiver<Cmd>) {
         avisar(Ev::Andou);
     }
 }
-fn por(n: Faixa) -> bool { let mut f = F.lock().unwrap(); let v = f.as_ref(); let m = v.is_none_or(|v| v.est != n.est || v.preso != n.preso || v.titulo != n.titulo || v.artista != n.artista || v.capa.as_ref().map(|c| c.len()) != n.capa.as_ref().map(|c| c.len())); *f = Some(n); drop(f); if m { avisar(Ev::Midia); } m }
+fn por(n: Faixa) -> bool { let mut f = F.lock().unwrap(); let v = f.as_ref(); let m = v.is_none_or(|v| v.est != n.est || v.preso != n.preso || (v.pos() - n.pos()).abs() > 0.6 || (v.dur - n.dur).abs() > 0.5 || v.ajuste != n.ajuste || v.letra.len() != n.letra.len() || v.titulo != n.titulo || v.artista != n.artista || v.capa.as_ref().map(|c| c.len()) != n.capa.as_ref().map(|c| c.len())); *f = Some(n); drop(f); if m { avisar(Ev::Midia); } m }
 /// O que toca agora, no formato que os scripts dos papeis esperam. Para sozinho quando ninguem mais usa.
 pub fn espiar() -> Arc<Mutex<serde_json::Value>> {
     let a = Arc::new(Mutex::new(serde_json::Value::Null));
@@ -209,9 +196,12 @@ fn rodar(rx: &Receiver<Cmd>) -> windows::core::Result<()> {
     let (x, y) = (bits.clone(), bits.clone());
     let _ = g.CurrentSessionChanged(&TypedEventHandler::new(move |_, _| { x.fetch_or(TROCA, SeqCst); Ok(()) }));
     let _ = g.SessionsChanged(&TypedEventHandler::new(move |_, _| { y.fetch_or(TROCA, SeqCst); Ok(()) }));
-    let letras: Arc<Mutex<HashMap<(String, String), Arc<Vec<(f64, String)>>>>> = Default::default();
+    let letras: Arc<Mutex<HashMap<(String, String, i64), (Arc<Vec<(f64, String)>>, String)>>> = Default::default();
+    let mut novidade = 0.0f64;
+    let mut pulo: Option<(f64, i64)> = None; // a pessoa mudou o tempo: ate o player contar de novo, vale o que ela escolheu
+    let mut contada = (String::new(), String::new(), usize::MAX);
     let mut s: Option<Seguido> = None;
-    let (mut f, mut linha, mut recapa, mut pedi) = (faixa(), -2, 0.0, (String::new(), String::new(), 0.0));
+    let (mut f, mut linha, mut recapa, mut pedi) = (faixa(), -2, 0.0, (String::new(), String::new(), -1i64, 0.0f64));
     let (mut olhou, mut conferiu, mut sumiu, mut quer) = (0.0, 0.0, f64::MAX, None::<(bool, f64)>);
     // som de verdade: quando parou, ultima vez que o player disse que andou, quanto tempo a musica ficou presa, hora da ultima posicao
     let (mut med, mut mediu, mut mudo_em, mut andou, mut perdido, mut hora_pos) = (Medidor::default(), 0.0, f64::MAX, 0.0, 0.0, 0i64);
@@ -229,14 +219,16 @@ fn rodar(rx: &Receiver<Cmd>) -> windows::core::Result<()> {
                 }
                 Cmd::Prox => { nota("pedido: proxima"); let _ = s.s.TrySkipNextAsync(); }
                 Cmd::Ant => { nota("pedido: anterior"); let _ = s.s.TrySkipPreviousAsync(); }
-                Cmd::Ir(t) => { nota(&format!("pedido: ir para {t:.0} s")); let _ = s.s.TryChangePlaybackPositionAsync((t * 1e7) as i64); }
+                Cmd::Ir(t) => { let ok = espera!(s.s.TryChangePlaybackPositionAsync((t * 1e7) as i64)); nota(&format!("pedido: ir para {t:.0} s -> {ok:?}")); if !matches!(ok, Ok(false)) { f.base = t; f.quando = agora(); f.preso = false; mudo_em = f64::MAX; pulo = Some((ag, s.s.GetTimelineProperties().and_then(|t| t.LastUpdatedTime()).map_or(0, |u| u.UniversalTime))); } }
                 Cmd::Nada => {}
             }
         }
         // de tempo em tempo confere sem depender dos avisos: alguns players esquecem de mandar
+        if (ag * 2.0) as i64 % 2 == 0 && crate::ajustes::dados().join("letra_reler").exists() { let _ = std::fs::remove_file(crate::ajustes::dados().join("letra_reler")); letras.lock().unwrap().clear(); pedi.3 = 0.0; f.ajuste = crate::letras::ajuste(&f.artista, &f.titulo); }
         if ag - conferiu > 5.0 { conferiu = ag; bits.fetch_or(TROCA | ESTADO | TEMPO, SeqCst); }
         if ag - olhou > 30.0 || recapa > 0.0 && ag > recapa { bits.fetch_or(PROPS, SeqCst); }
         let mut b = bits.swap(0, SeqCst);
+        if ag - novidade < 3.0 || f.est != Est::Nada && f.dur < 1.0 && (ag * 2.0) as i64 % 3 == 0 { b |= TEMPO; } // a duracao da musica nova chega um pouco depois do nome
         if b & (TROCA | ESTADO) != 0 {
             let n = escolher(&g, s.as_ref());
             if n.as_ref().and_then(|n| n.SourceAppUserModelId().ok()).map(|i| i.to_string()) != s.as_ref().map(|s| s.id.clone()) { s = n.map(|n| Seguido::novo(n, &bits)); nota(&format!("player: {}", s.as_ref().map_or("nenhum", |s| s.id.as_str()))); f.est = Est::Nada; b |= PROPS | ESTADO | TEMPO; }
@@ -254,9 +246,9 @@ fn rodar(rx: &Receiver<Cmd>) -> windows::core::Result<()> {
                 if let Ok(p) = espera!(s.s.TryGetMediaPropertiesAsync()) {
                     let (t, a) = (p.Title().unwrap_or_default().to_string(), p.Artist().unwrap_or_default().to_string());
                     let trocou = t != f.titulo || a != f.artista || f.est == Est::Nada;
-                    if trocou { recapa = ag + 1.2; } else if ag > recapa { recapa = 0.0; }
+                    if trocou { recapa = ag + 1.2; novidade = ag; } else if ag > recapa { recapa = 0.0; }
                     n.capa = capa(&p).map(Arc::new).or(if trocou { None } else { n.capa });
-                    if trocou { nota("musica nova"); n.preso = false; n.letra = Arc::default(); linha = -2; b |= TEMPO; perdido = 0.0; andou = 0.0; mudo_em = f64::MAX; }
+                    if trocou { nota("musica nova"); pulo = None; n.preso = false; n.ajuste = crate::letras::ajuste(&a, &t); n.letra = Arc::default(); linha = -2; b |= TEMPO; perdido = 0.0; andou = 0.0; mudo_em = f64::MAX; }
                     (n.titulo, n.artista) = (t, a);
                 }
             }
@@ -266,8 +258,9 @@ fn rodar(rx: &Receiver<Cmd>) -> windows::core::Result<()> {
                 let h = t.LastUpdatedTime().map_or(0, |u| u.UniversalTime);
                 if h != hora_pos { if p > f.base + 0.3 { andou = ag; n.preso = false; } // ele mesmo disse que andou: pode estar tocando em outro aparelho
                     hora_pos = h; perdido = 0.0; }
+                if let Some((q, antes)) = pulo { let certo = if n.est == Est::Toca { f.base + ag - f.quando } else { f.base }; if h != antes && ((p + (agora_win() - h) as f64 / 1e7 - certo).abs() < 3.0 || ag - q > 2.5) { pulo = None; } }
                 let atraso = (agora_win() - h) as f64 / 1e7 - perdido;
-                if !n.preso { n.quando = agora(); n.base = if n.est == Est::Toca && (0.0..36000.0).contains(&atraso) { p + atraso } else { p }; }
+                if !n.preso && pulo.is_none() { n.quando = agora(); n.base = if n.est == Est::Toca && (0.0..36000.0).contains(&atraso) { p + atraso } else { p }; }
             } }
             // o Spotify diz que toca mas nao sai som: a letra e o clipe esperam por ele em vez de seguir sozinhos
             if n.est != Est::Toca { n.preso = false; } else if s.id.to_lowercase().contains("spotify") && ag - mediu > if n.preso { 0.25 } else { 0.7 } {
@@ -280,15 +273,18 @@ fn rodar(rx: &Receiver<Cmd>) -> windows::core::Result<()> {
                     if !n.preso && ag - mudo_em > 3.0 && ag - andou > 8.0 { let volta = (ag - mudo_em).min(4.0); n.base = (n.base + mudo_em.max(ag - volta) - n.quando).max(0.0); n.quando = ag - volta; n.preso = true; nota(&format!("sem som ha {:.0} s com o player dizendo que toca (parado em {:.0} s)", ag - mudo_em, n.base)); }
                 }
             }
-            let ch = (n.artista.clone(), n.titulo.clone());
+            let ch = (n.artista.clone(), n.titulo.clone(), (n.dur / 2.0).round() as i64); // a duracao pode chegar depois: muda a chave e procura de novo
             if !n.titulo.is_empty() {
-                if let Some(l) = letras.lock().unwrap().get(&ch) { n.letra = l.clone(); }
-                else if (&pedi.0, &pedi.1) != (&ch.0, &ch.1) || ag - pedi.2 > 90.0 {
-                    pedi = (ch.0.clone(), ch.1.clone(), ag);
+                if let Some((l, de)) = letras.lock().unwrap().get(&ch) { n.letra = l.clone(); if (&contada.0, &contada.1, contada.2) != (&ch.0, &ch.1, l.len()) { contada = (ch.0.clone(), ch.1.clone(), l.len()); contar(&n, de, Some(l.len())); } }
+                else if ag - novidade < 1.3 {} // a duracao ainda pode ser a da musica anterior
+                else if (&pedi.0, &pedi.1, pedi.2) != (&ch.0, &ch.1, ch.2) || ag - pedi.3 > 90.0 {
+                    if (&pedi.0, &pedi.1) != (&ch.0, &ch.1) { contar(&n, "", None); contada.2 = usize::MAX; }
+                    pedi = (ch.0.clone(), ch.1.clone(), ch.2, ag);
+                    let dur = n.dur;
                     let l = letras.clone();
                     std::thread::spawn(move || {
-                        std::thread::sleep(Duration::from_millis(450)); // da tempo de a duracao da musica nova chegar
-                        if let Some(v) = buscar(&ch.0, &ch.1, faixa().dur) { let mut l = l.lock().unwrap(); if l.len() > 60 { l.clear(); } l.insert(ch, Arc::new(v)); }
+                        
+                        if let Some(crate::letras::Achada { l: v, de }) = crate::letras::buscar(&ch.0, &ch.1, dur) { nota(&if v.is_empty() { format!("sem letra com tempo para {} - {} ({dur:.0} s)", ch.0, ch.1) } else { format!("letra: {} versos, de {de}", v.len()) }); let mut l = l.lock().unwrap(); if l.len() > 60 { l.clear(); } l.insert(ch, (Arc::new(v), de)); }
                     });
                 }
             }

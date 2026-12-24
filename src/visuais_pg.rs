@@ -8,7 +8,8 @@ const CASA: &str = "https://github.com/guguloso/gustavo-customizer";
 pub enum VMsg { Dela(Result<Vec<Dela>, String>), Loja(Vec<loja::App>), Logo, Pronto(Result<String, String>) }
 #[derive(Default)] pub struct Vis { l: Vec<Vl>, marca: u64, dela: Option<Result<Vec<Dela>, String>>, lendo: bool, loja: Vec<loja::App>, est: Vec<loja::Estado>, cat: String, abriu: bool }
 
-fn limpo(s: &str) -> String { s.chars().filter(|c| !"\\/:*?\"<>|".contains(*c) && !c.is_control()).collect::<String>().trim().trim_matches('.').chars().take(40).collect() }
+pub fn limpo(s: &str) -> String { limpo_ate(s, 40) }
+pub fn limpo_ate(s: &str, n: usize) -> String { s.chars().filter(|c| !"\\/:*?\"<>|".contains(*c) && !c.is_control()).collect::<String>().trim().trim_matches('.').chars().take(n).collect() }
 /// Os visuais publicados sao "issues" abertas do repositorio, com o script dentro. Fechar a issue tira daqui.
 fn buscar_deles() -> Result<Vec<Dela>, String> {
     let g = ajustes::dados().join("comunidade.json");
@@ -59,7 +60,7 @@ impl App {
     fn vis_usar(&mut self, n: &str) { self.cfgp(&[("visual", json!(n))]); if self.ligada { self.dizer(if n.is_empty() { "Visual desligado. Voltou tudo ao que era".into() } else { format!("{n} em uso") }, true); } }
     pub fn vis_apagar(&mut self, n: &str) { if self.cfg.s("visual", "") == n { self.cfgp(&[("visual", json!(""))]); } let ok = crate::acoes::para_lixeira(&visual::pasta().join(format!("{n}.{}", visual::EXT))); self.dizer(if ok { "Foi para a Lixeira".into() } else { "Não apagou".into() }, ok); self.vis_ler(true); }
     fn vis_editar(n: &str) { crate::acoes::abrir("notepad.exe", &format!("\"{}\"", visual::pasta().join(format!("{n}.{}", visual::EXT)).display())); }
-    fn vis_guardar(&mut self, nome: &str, s: &str) -> Option<String> { let p = visual::pasta(); let n = limpo(nome); if n.is_empty() { return None; } let n = (1..).map(|k| if k == 1 { n.clone() } else { format!("{n} {k}") }).find(|n| !p.join(format!("{n}.{}", visual::EXT)).exists())?; match std::fs::write(p.join(format!("{n}.{}", visual::EXT)), s) { Ok(()) => { self.vis_ler(true); Some(n) } Err(e) => { self.dizer(format!("Não salvou: {e}"), false); None } } }
+    pub fn vis_guardar(&mut self, nome: &str, s: &str) -> Option<String> { let p = visual::pasta(); let n = limpo(nome); if n.is_empty() { return None; } let n = (1..).map(|k| if k == 1 { n.clone() } else { format!("{n} {k}") }).find(|n| !p.join(format!("{n}.{}", visual::EXT)).exists())?; match std::fs::write(p.join(format!("{n}.{}", visual::EXT)), s) { Ok(()) => { self.vis_ler(true); Some(n) } Err(e) => { self.dizer(format!("Não salvou: {e}"), false); None } } }
     /// Abre a pagina de publicar ja preenchida. O envio e a pessoa quem faz, com a conta dela.
     fn vis_publicar(&mut self, v: &Vl) {
         let Ok(s) = std::fs::read_to_string(visual::pasta().join(format!("{}.{}", v.arq, visual::EXT))) else { return };
