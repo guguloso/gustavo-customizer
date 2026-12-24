@@ -47,6 +47,39 @@ O app avisa quando sai versão nova e pergunta antes de trocar.
 **Configurações do Windows > Aplicativos > Gustavo Customizer > Desinstalar.** A barra de tarefas, o tema e o papel de parede voltam ao que eram.
 
 <details>
+<summary><b>O antivírus reclamou. É vírus?</b></summary>
+<br>
+
+O nome `Wacatac.H!ml` é um palpite automático do Defender para programas novos e sem assinatura, não um vírus identificado. O código está todo neste repositório.
+
+Antes de permitir, confira duas coisas:
+
+1. O arquivo apontado no **Histórico de proteção** é o `GustavoCustomizer`, e veio desta página.
+2. O código dele bate com o oficial, como explicado no item abaixo.
+
+Se não bater, apague o arquivo. Não desligue o antivírus para instalar.
+
+</details>
+
+<details>
+<summary><b>Como confiro se o arquivo é o original?</b></summary>
+<br>
+
+No PowerShell, na pasta do arquivo:
+
+```powershell
+Get-FileHash .\GustavoCustomizer-Setup.exe
+```
+
+O resultado tem que ser:
+
+```
+BC646C7282A1E905B1C4D7EF454D0113A7B0159F806607FEC14DF895DE4BC93C
+```
+
+</details>
+
+<details>
 <summary><b>O que vai para a internet</b></summary>
 
 - Letra da música: nome e artista, para lrclib.net

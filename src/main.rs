@@ -40,6 +40,7 @@ fn main() {
     }
     #[cfg(feature = "teste")] if arg.first().is_some_and(|a| a == "--importar") { let r = papel::do_link(&arg[1], &|_, _| {}).map(|p| match p { papel::Pedido::Pronto(p) => format!("{p:?} {:?}", papel::aplicar(&p)), _ => "steam".into() }); let _ = std::fs::write("Z:\\tmp\\imp.txt", format!("{r:?}")); return; }
     #[cfg(feature = "teste")] if arg.first().is_some_and(|a| a == "--medir") { unsafe { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); let _ = windows::Win32::Media::MediaFoundation::MFStartup(windows::Win32::Media::MediaFoundation::MF_VERSION, 0); } let r = cena::medir(std::path::Path::new(&arg[1]), Some(std::path::Path::new(&arg[2])), 1920, 1080, 24); let _ = std::fs::write(&arg[3], r.unwrap_or_else(|e| e)); std::process::exit(0); }
+    if arg.first().is_some_and(|a| a == "--apagar") { return instala::apagar(arg.get(1).and_then(|p| p.parse().ok()).unwrap_or(0)); }
     if arg.first().is_some_and(|a| a == "--desinstalar") { unsafe { let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED); } return instala::remover(); }
     if arg.is_empty() && instala::sou_setup() { return janelinha::instalar(); }
     if arg.first().is_some_and(|a| a == "--atualizar") { return janelinha::atualizar(); }

@@ -1,6 +1,6 @@
 [package]
 name = "gustavo-customizer"
-version = "4.7.0"
+version = "4.7.1"
 edition = "2021"
 description = "O Windows com cara de Mac: barra, dock, Dynamic Island e papel de parede animado"
 license = "MIT"

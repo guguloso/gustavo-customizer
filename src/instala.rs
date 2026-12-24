@@ -204,9 +204,24 @@ pub fn remover() {
     }
     dizer(&fim);
     if casa == destino() { // so depois do OK: antes dele o programa ainda esta aberto
-        // um programa aberto nao se apaga: quem termina e o prompt, dois segundos depois. A pasta so sai se ficar vazia
-        use std::os::windows::process::CommandExt;
-        let c = casa.display();
-        let _ = std::process::Command::new("cmd").raw_arg(format!("/c ping -n 6 127.0.0.1 >nul & del /q \"{c}\\GustavoCustomizer*.exe\" \"{c}\\LICENCAS.txt\" & rmdir \"{c}\"")).current_dir(std::env::temp_dir()).creation_flags(0x08000000).spawn();
+        // um programa aberto nao se apaga: quem termina e uma copia na pasta temporaria, como fazem os outros desinstaladores
+        let c = std::env::temp_dir().join("GustavoCustomizer-Remover.exe");
+        if std::fs::copy(eu(), &c).is_ok() { let _ = std::process::Command::new(c).args(["--apagar", &std::process::id().to_string()]).current_dir(std::env::temp_dir()).spawn(); }
     }
+}
+/// Ultimo passo da remocao: espera o programa fechar e apaga so o que o instalador colocou. A pasta fica se ainda tiver papeis baixados.
+pub fn apagar(pid: u32) {
+    unsafe { if let Ok(h) = OpenProcess(PROCESS_SYNCHRONIZE, false, pid) { WaitForSingleObject(h, 15_000); let _ = CloseHandle(h); } }
+    let d = destino();
+    if eu().starts_with(&d) { return; }
+    for _ in 0..20 {
+        let mut falta = false;
+        for e in std::fs::read_dir(&d).into_iter().flatten().flatten() {
+            let n = e.file_name().to_string_lossy().to_lowercase();
+            if n == "licencas.txt" || n.starts_with("gustavocustomizer") && n.ends_with(".exe") { falta |= std::fs::remove_file(e.path()).is_err(); }
+        }
+        if !falta { break; }
+        std::thread::sleep(Duration::from_millis(500));
+    }
+    let _ = std::fs::remove_dir(&d);
 }

@@ -3,7 +3,11 @@
 1 VERSIONINFO
 FILEVERSION 4,0,0,0
 PRODUCTVERSION 4,0,0,0
+FILEFLAGSMASK 0x3f
+FILEFLAGS 0
+FILEOS 0x40004
+FILETYPE 1
 BEGIN
- BLOCK "StringFileInfo" BEGIN BLOCK "041604B0" BEGIN VALUE "FileDescription", "Gustavo Customizer" VALUE "ProductName", "Gustavo Customizer" VALUE "FileVersion", "4.0" END END
+ BLOCK "StringFileInfo" BEGIN BLOCK "041604B0" BEGIN VALUE "FileDescription", "Gustavo Customizer" VALUE "ProductName", "Gustavo Customizer" VALUE "FileVersion", "4.0" VALUE "ProductVersion", "4.0" VALUE "CompanyName", "Gustavo (guguloso)" VALUE "LegalCopyright", "Licenca MIT, 2026 guguloso" VALUE "InternalName", "GustavoCustomizer" VALUE "OriginalFilename", "GustavoCustomizer.exe" VALUE "Comments", "Codigo aberto: github.com/guguloso/gustavo-customizer" END END
  BLOCK "VarFileInfo" BEGIN VALUE "Translation", 0x416, 1200 END
 END
