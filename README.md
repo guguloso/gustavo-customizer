@@ -1,16 +1,29 @@
 <div align="center">
 
-# Gustavo Customizer
+<img src="imagens/capa.jpg" alt="Gustavo Customizer: barra, dock, Dynamic Island e papel de parede animado">
 
-O Windows com cara de Mac: barra no topo, dock, Dynamic Island e papel de parede animado.
+<br><br>
 
 <a href="https://github.com/guguloso/gustavo-customizer/raw/main/baixar/GustavoCustomizer-Setup.exe"><img src="imagens/baixar.svg" alt="Baixar para Windows" height="56"></a>
 
 Windows 10 ou 11, 64 bits. Grátis e de código aberto.
 
-<img src="imagens/tela.jpg" alt="A barra, a ilha tocando música, o dock e o app" width="860">
-
 </div>
+
+<table>
+<tr>
+<td width="50%" valign="top"><img src="imagens/ilha.webp" alt="Dynamic Island"><br><b>Dynamic Island</b><br>Música, letra, clima e avisos no topo da tela.</td>
+<td width="50%" valign="top"><img src="imagens/leque.webp" alt="Papel de parede em um atalho"><br><b>Papel de parede em um atalho</b><br><code>Ctrl</code> <code>Alt</code> <code>W</code> abre o leque. Fotos, vídeos e cenas do Wallpaper Engine.</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="imagens/alt-tab.webp" alt="Alt+Tab com prévia"><br><b>Alt+Tab com prévia</b><br>Veja cada janela antes de trocar.</td>
+<td width="50%" valign="top"><img src="imagens/temas.jpg" alt="Tudo do seu jeito"><br><b>Tudo do seu jeito</b><br>Sete temas prontos, e dá para mudar cor, dock, barra e ilha.</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="imagens/otimizar.jpg" alt="Otimização para o seu PC"><br><b>Otimização para o seu PC</b><br>Lê as suas peças, recomenda o que vale a pena e desfaz com um clique.</td>
+<td width="50%" valign="top"><img src="imagens/print.jpg" alt="Print e gravador"><br><b>Print e gravador</b><br>Escolha a área, risque, borre e copie. Grava a tela também.</td>
+</tr>
+</table>
 
 ## Instalar
 
@@ -20,13 +33,7 @@ Windows 10 ou 11, 64 bits. Grátis e de código aberto.
 
 O app avisa quando sai versão nova e pergunta antes de trocar.
 
-## O que ele faz
-
-- **Barra, dock e ilha** no lugar da barra de tarefas, com música, letra, clima e avisos
-- **Papel de parede animado** com motor próprio: vídeos, fotos e cenas do Wallpaper Engine
-- **Alt+Tab** com prévia de cada janela
-- **Print e gravador de tela**, conta-gotas e terminal suspenso
-- **Otimização**: privacidade, energia, memória e apps que vêm com o Windows, tudo com desfazer
+## Atalhos
 
 | Atalho | |
 | --- | --- |
