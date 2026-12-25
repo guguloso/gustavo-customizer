@@ -12,10 +12,12 @@ use windows::Win32::System::Threading::*;
 use windows::Win32::UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::*};
 
 /// O que a tecla pediu.
-#[derive(Clone, Copy, PartialEq, Debug)] pub enum Q { Anda(i32), Janela(i32), Vai, Nada, Sair, Fechar, Guardar, Win }
+#[derive(Clone, Copy, PartialEq, Debug)] pub enum Q { Anda(i32), Janela(i32), Vai, Nada, Sair, Fechar, Guardar, Win, Print }
 pub static LIGADO: AtomicBool = AtomicBool::new(false);
 /// O que a tecla Windows sozinha abre: 0 e o menu Iniciar de sempre, 1 a busca, 2 os programas.
 pub static WIN: AtomicU32 = AtomicU32::new(0);
+/// Win+Shift+S abre o nosso print no lugar do recorte do Windows.
+pub static PRINT: AtomicBool = AtomicBool::new(false);
 static SOZINHA: AtomicBool = AtomicBool::new(false);
 static ABERTO: AtomicBool = AtomicBool::new(false);
 static SEGURA: AtomicU32 = AtomicU32::new(0); // quando a Tab andou por ultimo, enquanto fica apertada
@@ -29,6 +31,12 @@ extern "system" fn gancho(n: i32, w: WPARAM, l: LPARAM) -> LRESULT {
         let on = ABERTO.load(Relaxed);
         let baixa = |v: u16| GetAsyncKeyState(v as i32) < 0;
         if k.flags.0 & 0x10 == 0 { // teclas de verdade; as que nos mesmos mandamos passam direto
+            if k.vkCode == 0x53 && desce && PRINT.load(Relaxed) && baixa(0x10) && (baixa(0x5b) || baixa(0x5c)) && !baixa(0x11) && !baixa(0x12) {
+                SOZINHA.store(false, Relaxed);
+                static ULT: AtomicU32 = AtomicU32::new(0); // segurar a tecla repete
+                if k.time.wrapping_sub(ULT.swap(k.time, Relaxed)) > 700 { avisar(Ev::Troca(Q::Print)); }
+                return LRESULT(1);
+            }
             let w = matches!(k.vkCode, 0x5b | 0x5c);
             if w && desce { if !SOZINHA.load(Relaxed) && !baixa(k.vkCode as u16) { SOZINHA.store(WIN.load(Relaxed) > 0 && !baixa(0x11) && !baixa(0x12) && !baixa(0x10), Relaxed); } }
             else if desce { SOZINHA.store(false, Relaxed); }
@@ -66,7 +74,7 @@ pub fn ligar(on: bool, tecla: u32) {
     static JA: AtomicBool = AtomicBool::new(false);
     LIGADO.store(on, Relaxed);
     WIN.store(tecla, Relaxed);
-    if !on && tecla == 0 || JA.swap(true, Relaxed) { return; }
+    if !on && tecla == 0 && !PRINT.load(Relaxed) || JA.swap(true, Relaxed) { return; }
     std::thread::spawn(|| unsafe {
         let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
         let i = windows::Win32::System::LibraryLoader::GetModuleHandleW(None).unwrap();
@@ -233,7 +241,7 @@ pub fn tecla(c: &mut Casca, q: Q) {
         Q::Janela(d) if a.previa => { a.sel = a.linha(d); a.realcar(false); }
         Q::Janela(d) => { let x = &mut a.l[a.sel]; x.j = (x.j as i32 + d).rem_euclid(x.hs.len() as i32) as usize; }
         Q::Vai => { let x = &a.l[a.sel]; let h = x.hs[x.j]; fechar(a); ir(h); }
-        Q::Win => {}
+        Q::Win | Q::Print => {}
         Q::Nada => fechar(a),
         Q::Sair | Q::Fechar | Q::Guardar => {
             let x = &a.l[a.sel];
@@ -270,7 +278,7 @@ fn ir(h: isize) {
     }
 }
 pub fn quadro(c: &mut Casca) -> bool {
-    let vidro = c.cfg.b("vidro", true);
+    let vidro = c.cfg.b("vidro", true) && !solido();
     let a = &mut c.alt;
     if a.on && unsafe { GetAsyncKeyState(0x12) } >= 0 && a.desde.elapsed() > Duration::from_millis(60) { // o Alt subiu sem avisar (tela de bloqueio, outro programa)
         if !ABERTO.swap(false, Relaxed) { return false; } // o aviso ja esta a caminho

@@ -13,7 +13,9 @@ use windows::Win32::Graphics::{Dwm::DwmFlush, Gdi::*};
 use windows::Win32::System::{Com::*, LibraryLoader::GetModuleHandleW, Threading::*};
 use windows::Win32::UI::{Controls::WM_MOUSELEAVE, HiDpi::*, Input::KeyboardAndMouse::*, WindowsAndMessaging::*};
 
-pub enum Ev { Midia, Letra, Andou, Clipe(u32, String), Clima(Box<mon::Tempo>), Aviso(mon::Aviso), Uso(Uso), Volume(i32), Apps(Vec<(String, i32)>), Janelas(Vec<win::Jan>), Procs(Box<crate::tarefas::Lido>), Cidade(Result<(String, f64, f64), String>), Ray(bool), Icones, Troca(crate::alttab::Q), Retrato(isize, win::Foto), Bandeja, CorPapel(Option<u32>) }
+pub enum Ev { Midia, Musica(String), Letra, Andou, Clipe(u32, String), Clima(Box<mon::Tempo>), Aviso(mon::Aviso), Uso(Uso), Volume(i32), Apps(Vec<(String, i32)>), Janelas(Vec<win::Jan>), Procs(Box<crate::tarefas::Lido>), Cidade(Result<(String, f64, f64), String>), Ray(bool), Icones, Troca(crate::alttab::Q), Retrato(isize, win::Foto), Bandeja, CorPapel(Option<u32>) }
+/// Chegou um pedido em pedido.txt: a barra le na hora, ate em tela cheia.
+pub const PEDIDO: u32 = WM_APP + 9;
 static CORREIO: Mutex<Option<Sender<Ev>>> = Mutex::new(None);
 static ALVO: AtomicIsize = AtomicIsize::new(0);
 pub fn avisar(e: Ev) { if let Some(t) = &*CORREIO.lock().unwrap() { let _ = t.send(e); } unsafe { let _ = PostMessageW(Some(HWND(ALVO.load(Relaxed) as *mut _)), WM_APP, WPARAM(0), LPARAM(0)); } }
@@ -112,9 +114,11 @@ impl Drop for Folha { fn drop(&mut self) { unsafe { let _ = DestroyWindow(self.h
 pub fn cursor() -> (i32, i32) { let mut p = POINT::default(); unsafe { let _ = GetCursorPos(&mut p); } (p.x, p.y) }
 
 #[derive(Clone, Copy, PartialEq, Debug)] pub enum Bt { E, D, M }
-#[derive(Clone, Debug)] pub enum Ent { Move, Sai, Baixa(Bt), Sobe(Bt), Roda(f32), Letra(char), Tecla(u16), Perdeu, Fecha }
+#[derive(Clone, Debug)] pub enum Ent { Move, Sai, Baixa(Bt), Sobe(Bt), Roda(f32), Letra(char), Tecla(u16), Perdeu, Fecha, Arrasta, Solta(Vec<String>) }
 static mut FILA: Vec<(isize, Ent, (f32, f32))> = vec![];
 #[allow(static_mut_refs)] fn fila() -> &'static mut Vec<(isize, Ent, (f32, f32))> { unsafe { &mut FILA } }
+/// Evento que nao veio do mouse comum (arquivo arrastado).
+pub fn empurra(h: HWND, e: Ent, p: (f32, f32)) { let f = fila(); if matches!(e, Ent::Arrasta) { f.retain(|x| x.0 != h.0 as isize || !matches!(x.1, Ent::Arrasta)); } f.push((h.0 as isize, e, p)); unsafe { let _ = PostMessageW(Some(h), WM_APP, WPARAM(0), LPARAM(0)); } }
 extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
         let e = GetDpiForWindow(h).max(96) as f32 / 96.0;
@@ -132,6 +136,7 @@ extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             WM_KEYDOWN | WM_SYSKEYDOWN => { por(Ent::Tecla(wp.0 as u16), (0.0, 0.0)); if m == WM_SYSKEYDOWN { return DefWindowProcW(h, m, wp, lp); } }
             WM_ACTIVATE if wp.0 & 0xffff == 0 => por(Ent::Perdeu, (0.0, 0.0)),
             WM_CLOSE => por(Ent::Fecha, (0.0, 0.0)),
+            PEDIDO => fila().push((0, Ent::Tecla(998), (0.0, 0.0))),
             WM_HOTKEY => fila().push((0, Ent::Tecla(wp.0 as u16), (0.0, 0.0))),
             WM_DISPLAYCHANGE | WM_DPICHANGED => fila().push((0, Ent::Tecla(999), (0.0, 0.0))),
             WM_SETCURSOR => return LRESULT(1),
@@ -254,7 +259,8 @@ impl Casca {
     fn estilo(&self) {
         let c = &self.cfg;
         let cor = |k: &str| crate::visual::hex(&c.s(k, ""));
-        por_estilo(Estilo { painel: cor("painel_cor").or_else(|| self.segue.filter(|_| c.b("tema_segue_fundo", true) && c.s("modo", "escuro") != "claro").map(|x| mistura(x, 0x0c0c10, 0.74))), borda: cor("painel_borda"), opac: c.g("painel_opac").and_then(|v| v.as_f64()).map(|v| v as f32), canto: c.n("painel_canto", 100) as f32 / 100.0, barra_txt: cor("barra_texto"), ilha_txt: cor("ilha_texto"), fonte: c.s("fonte", ""), letra: c.n("fonte_tam", 100).clamp(80, 125) as f32 / 100.0 });
+        SOLIDO.store(c.b("solido", false), Relaxed);
+        por_estilo(Estilo { painel: cor("painel_cor").or_else(|| self.segue.filter(|_| c.b("tema_segue_fundo", true) && c.s("modo", "escuro") != "claro").map(|x| mistura(x, 0x0c0c10, 0.74))), borda: cor("painel_borda"), opac: if solido() { Some(1.0) } else { c.g("painel_opac").and_then(|v| v.as_f64()).map(|v| v as f32) }, canto: c.n("painel_canto", 100) as f32 / 100.0, barra_txt: cor("barra_texto"), ilha_txt: cor("ilha_texto"), fonte: c.s("fonte", ""), letra: c.n("fonte_tam", 100).clamp(80, 125) as f32 / 100.0 });
         RITMO.store(c.n("anim_ritmo", 100).clamp(40, 250) as u32, Relaxed);
         BALANCO.store((150 - c.n("anim_mola", 50)).clamp(45, 150) as u32, Relaxed);
         crate::topo::medidas(c.n("barra_alt", 32) as u32, if c.s("barra_forma", "inteira") == "flutuante" { c.n("barra_folga", 8) as u32 } else { 0 });
@@ -268,12 +274,13 @@ impl Casca {
         if self.cfg.b("mostra_dock", true) { win::esconder_barra(); }
         self.medir();
         self.dock.recarregar(&self.cfg);
+        crate::arrasta::ligar(self.dock.f.h);
         self.aplicar_janelas();
         janelas::ligar();
         midia::ligar();
         std::thread::spawn(midia::original);
         mon::lugar(&self.cfg.s("cidade", "São Paulo, Brasil"), self.cfg.f("lat", -23.5475), self.cfg.f("lon", -46.6361));
-        mon::clima(); mon::avisos(); mon::uso(); mon::olheiro(); crate::atualiza::vigiar();
+        mon::clima(); mon::avisos(); mon::uso(); mon::olheiro(); crate::reforco::ligar(); crate::reforco::por_eq(&crate::reforco::eq_de(&self.cfg)); crate::atualiza::vigiar();
         self.mostrar();
         if self.cfg.b("mostra_barra", true) { self.reservar(); }
         crate::fundo::ligar();
@@ -293,20 +300,25 @@ impl Casca {
     fn mostrar(&mut self) {
         let j = self.jogo || self.cheia;
         self.topo.f.mostrar(self.cfg.b("mostra_barra", true) && !j && !self.cede);
-        win::vidro(self.topo.f.h, self.cfg.b("vidro", true) && crate::topo::folga() == 0.0 && self.cfg.f("barra_opac", 1.0) > 0.02);
+        win::vidro(self.topo.f.h, !solido() && self.cfg.b("vidro", true) && crate::topo::folga() == 0.0 && self.cfg.f("barra_opac", 1.0) > 0.02);
         self.ilha.f.mostrar(self.cfg.b("mostra_ilha", true) && !j && !self.cede);
         self.dock.permitido = self.cfg.b("mostra_dock", true) && !j && !(self.cede && win::captura_aberta());
         if !self.dock.permitido { self.dock.sumir(); } // em jogo ninguem mais chama conferir: some ja
+        crate::alttab::PRINT.store(self.cfg.b("print_win", true), Relaxed);
         crate::alttab::ligar(self.cfg.b("alttab", true) && !j, if j { 0 } else { match self.cfg.s("tecla_win", "busca").as_str() { "busca" => 1, "programas" => 2, _ => 0 } });
         crate::bandeja::ligar(self.cfg.b("mostra_barra", true) && self.cfg.b("ver_bandeja", true));
     }
     fn aplicar_janelas(&self) {
         let c = &self.cfg;
-        *janelas::AJ.lock().unwrap() = janelas::Aj { anim: c.b("anim_janelas", true), transp: c.b("transp", true), forca: c.n("transp_forca", 88) };
+        *janelas::AJ.lock().unwrap() = janelas::Aj { anim: c.b("anim_janelas", true), transp: c.b("transp", true) && !c.b("solido", false), forca: c.n("transp_forca", 88) };
         win::efeitos(c.b("anim_janelas", true));
         win::explorador_limpo(c.b("explorador_limpo", true));
         if !c.b("anim_janelas", true) { janelas::esquecer(); }
-        if !c.b("transp", true) { win::opacas(false); } else { let l: Vec<isize> = win::NOSSAS.lock().unwrap().iter().copied().collect(); for h in l { win::transparente(HWND(h as *mut _), c.n("transp_forca", 88)); } }
+        *win::FORA.lock().unwrap() = win::GRUPOS.iter().filter(|g| !c.b(g.0, true)).flat_map(|g| g.1.iter().copied()).collect();
+        if !c.b("transp", true) || c.b("solido", false) { win::opacas(false); } else {
+            let f = c.n("transp_forca", 88);
+            for j in win::janelas() { let h = HWND(j.h as *mut _); if win::pode_transparente(h, &j.exe) { win::transparente(h, f); } else if win::nossa(h) { win::transparente(h, 100); } }
+        }
     }
     fn area(&self, mostrar: bool) {
         let f = dados().join("icones_ocultos");
@@ -357,9 +369,9 @@ impl Casca {
         a
     }
     fn entrada(&mut self, h: isize, e: Ent, p: (f32, f32)) {
-        if h == 0 { if let Ent::Tecla(n) = e { if n == 999 { self.em(400, |c| { c.medir(); if c.cfg.b("mostra_barra", true) { c.reservar(); } }); } else { crate::busca::alternar(self); } } return; }
+        if h == 0 { if let Ent::Tecla(n) = e { if n == 998 { self.recados(); } else if n == 999 { self.em(400, |c| { c.medir(); if c.cfg.b("mostra_barra", true) { c.reservar(); } }); } else { crate::busca::alternar(self); } } return; }
         let eh = |f: &Folha| f.h.0 as isize == h;
-        let marca = |f: &mut Folha| { match e { Ent::Move | Ent::Baixa(_) | Ent::Sobe(_) => f.mouse = p, Ent::Sai => f.mouse = (-1.0, -1.0), _ => {} } f.suja = true; };
+        let marca = |f: &mut Folha| { match e { Ent::Move | Ent::Baixa(_) | Ent::Sobe(_) | Ent::Arrasta => f.mouse = p, Ent::Sai => f.mouse = (-1.0, -1.0), _ => {} } f.suja = true; };
         if eh(&self.topo.f) { marca(&mut self.topo.f); crate::topo::entrada(self, e, p); }
         else if eh(&self.ilha.f) { marca(&mut self.ilha.f); crate::ilha::entrada(self, e, p); }
         else if eh(&self.dock.f) { marca(&mut self.dock.f); crate::dock::entrada(self, e, p); }
@@ -375,6 +387,7 @@ impl Casca {
     fn chegou(&mut self, e: Ev) {
         match e {
             Ev::Midia => { crate::ilha::midia(self); self.dock.f.suja = true; }
+            Ev::Troca(crate::alttab::Q::Print) => crate::fundo::eu(&["--acao", "print"]),
             Ev::Troca(crate::alttab::Q::Win) => if self.cfg.s("tecla_win", "busca") == "programas" { crate::programas::alternar(self) } else { crate::busca::alternar(self) },
             Ev::Troca(q) => crate::alttab::tecla(self, q),
             Ev::Retrato(h, f) => crate::alttab::retrato(self, h, f),
@@ -388,6 +401,7 @@ impl Casca {
             Ev::Aviso(a) => if !a.app.to_lowercase().contains("discord") && !self.cfg.b("perturbe", false) { let ms = self.cfg.n("aviso_tempo", 5) * 1000; crate::ilha::avisar(self, crate::ilha::Tipo::App { app: a.app, titulo: a.titulo, texto: a.texto }, ms as u64); },
             Ev::Uso(d) => { let io = self.uso.io; self.uso = Uso { io, ..d }; self.topo.f.suja |= self.cfg.b("ver_uso", true) || self.cfg.b("ver_rede", false); self.ilha.f.suja |= self.ilha.aberta; if let Some(p) = &mut self.painel { p.f.suja = true; } if let Some(t) = &mut self.tar { t.uso(&d); } }
             Ev::Volume(v) => { self.topo.f.suja = true; if let Some(p) = &mut self.painel { p.f.suja = true; } if self.painel.is_none() { crate::ilha::avisar(self, crate::ilha::Tipo::Volume(v), 1400); } }
+            Ev::Musica(t) => { self.ilha.f.suja = true; if !t.is_empty() { self.dizer(&t); } }
             Ev::Apps(l) => { self.apps = l; if let Some(p) = &mut self.painel { p.f.suja = true; } }
             Ev::Janelas(l) => { janelas::lista(&l); crate::dock::janelas(self, l); }
             Ev::Procs(l) => if let Some(t) = &mut self.tar { t.chegou(*l); },
@@ -518,9 +532,11 @@ impl Casca {
             "cidade" | "lat" | "lon" => mon::lugar(&self.cfg.s("cidade", ""), self.cfg.f("lat", 0.0), self.cfg.f("lon", 0.0)),
             _ => {}
         }
-        if k.starts_with("mostra_") || k == "vidro" || k == "barra_opac" || k == "alttab" || k == "tecla_win" || k == "ver_bandeja" { self.mostrar(); }
+        if k.starts_with("mostra_") || k == "vidro" || k == "solido" || k == "barra_opac" || k == "alttab" || k == "tecla_win" || k == "print_win" || k == "ver_bandeja" { self.mostrar(); }
         if ["modo", "acento"].contains(&k) { self.vestir(); }
-        if ["transp", "transp_forca", "explorador_limpo", "anim_janelas"].contains(&k) { self.aplicar_janelas(); }
+        if k.starts_with("eq") { crate::reforco::por_eq(&crate::reforco::eq_de(&self.cfg)); }
+        if k == "solido" { crate::instala::windows_solido(self.cfg.b("solido", false)); for f in [&mut self.topo.f, &mut self.dock.f, &mut self.ilha.f] { f.suja = true; } }
+        if k.starts_with("transp") || ["solido", "explorador_limpo", "anim_janelas"].contains(&k) { self.aplicar_janelas(); }
         if ["icones", "tema_icones", "dock_programas", "dock_lixeira"].contains(&k) { self.dock.recarregar(&self.cfg); }
         if ["icones_mesa", "icones", "tema_icones"].contains(&k) { crate::mesa::aplicar(self); }
         if k.starts_with("dock") { self.dock.posicionar(&self.cfg); if k == "dock_lado" { self.dock.sumir(); } }
@@ -563,6 +579,10 @@ impl Casca {
             "perturbe" | "bt" | "aviao" => { let m = match n { "bt" => "bt", "aviao" => "aviao", _ => "perturbe" }; crate::central::tocar(self, m); let t = match n { "perturbe" => if self.cfg.b("perturbe", false) { "Não perturbe ligado" } else { "Não perturbe desligado" }, "bt" => "Bluetooth trocado", _ => "Modo avião trocado" }; self.dizer(t); }
             "vol_mais" | "vol_menos" => { let v = (mon::VOL.load(Relaxed) + if n == "vol_mais" { 5 } else { -5 }).clamp(0, 100); mon::VOL.store(v, Relaxed); mon::som(Som::Por(v)); crate::ilha::avisar(self, crate::ilha::Tipo::Volume(v), 1400); }
             "brilho_mais" => crate::central::mudar_brilho(10), "brilho_menos" => crate::central::mudar_brilho(-10),
+            "musica_mais" | "musica_menos" => crate::reforco::mais(if n == "musica_mais" { 5 } else { -5 }),
+            "boost" => { crate::reforco::proximo(); let g = crate::reforco::GANHO.load(Relaxed); self.dizer(&if g > 100 { format!("Boost +{}%", g - 100) } else { "Boost desligado".into() }); }
+            "eq" => { let at = self.cfg.s("eq_nome", "normal"); let l = &crate::reforco::ESTILOS; let e = &l[(l.iter().position(|e| e.0 == at).unwrap_or(l.len() - 1) + 1) % l.len()]; self.gravar(&[("eq_nome", json!(e.0))]); self.mudou("eq_nome"); self.dizer(&format!("Equalizador: {}", e.1)); }
+            "solido" => { let v = !self.cfg.b("solido", false); self.gravar(&[("solido", json!(v))]); self.mudou("solido"); self.dizer(if v { "Transparência desligada em tudo" } else { "Transparência de volta" }); }
             "letra" | "clipes" | "vidro_geral" | "alttab" | "dock_nomes" => { let k = if n == "vidro_geral" { "vidro" } else { n }; let v = !self.cfg.b(k, true); self.gravar(&[(k, json!(v))]); self.mudou(k); self.dizer(&format!("{} {}", match n { "letra" => "Letra da música", "clipes" => "Videoclipe", "vidro_geral" => "Vidro", "alttab" => "Alt+Tab novo", _ => "Nomes no dock" }, if v { "ligado" } else { "desligado" })); }
             "letra_mais" | "letra_menos" => { let q = midia::faixa(); if !q.titulo.is_empty() { let v = crate::letras::ajuste(&q.artista, &q.titulo) + if n == "letra_mais" { 0.25 } else { -0.25 }; crate::letras::ajustar(&q.artista, &q.titulo, v); self.dizer(&format!("Letra {}{v:.2} s", if v > 0.0 { "+" } else { "" }).replace('.', ",")); } }
             "letra_procurar" => { let q = midia::faixa(); if !q.titulo.is_empty() { crate::letras::esquecer(&q.artista, &q.titulo); self.dizer("Procurando a letra de novo"); } }
@@ -616,6 +636,7 @@ impl Casca {
         let _ = std::fs::remove_file(dados().join("aberta"));
         log("fechou normalmente");
         self.atalho(false);
+        crate::reforco::parar();
         self.clipe.fim();
         janelas::parar();
         win::faixas(false, &Default::default());

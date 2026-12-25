@@ -29,7 +29,7 @@ pub fn parar_aberta() -> bool { unsafe { FindWindowW(w!("VisualCleanGrava"), Non
 pub fn tela() {
     if parar_aberta() { return; }
     unsafe { let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2); let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED); }
-    let q = captura::monitor_do_rato();
+    let q = crate::aparelhos::tela(regras::ler()["dev_tela"].as_str().unwrap_or("")).unwrap_or_else(captura::monitor_do_rato);
     gravar([q.left, q.top, q.right - q.left, q.bottom - q.top]);
 }
 
@@ -148,7 +148,7 @@ fn ouvir(mic: bool, fila: Arc<Mutex<Vec<f32>>>) {
         let f = || -> windows::core::Result<()> { unsafe {
             let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
             let en: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
-            let c: IAudioClient = en.GetDefaultAudioEndpoint(if mic { eCapture } else { eRender }, eConsole)?.Activate(CLSCTX_ALL, None)?;
+            let c: IAudioClient = crate::aparelhos::abrir(&en, mic)?.Activate(CLSCTX_ALL, None)?;
             let pf = c.GetMixFormat()?;
             let fm = std::ptr::read_unaligned(pf);
             let (can, taxa, bits) = (fm.nChannels as usize, fm.nSamplesPerSec as f64, fm.wBitsPerSample);
@@ -248,9 +248,10 @@ impl Saida {
 fn trabalhar(q: [i32; 4], cf: Value) -> String {
     unsafe { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL); }
     let q = [q[0], q[1], (q[2] & !1).max(64), (q[3] & !1).max(64)]; // o H.264 so aceita medidas pares
+    crate::aparelhos::usar(&cf);
     let fps = regras::n(&cf, "video_fps", 60).clamp(10, 120) as u32;
-    let qual = match cf["video_qualidade"].as_str() { Some("leve") => 0.045, Some("maxima") => 0.16, _ => 0.085 };
-    let taxa = (q[2] as f64 * q[3] as f64 * fps as f64 * qual).clamp(1.5e6, 80e6) as u32;
+    let qual = match cf["video_qualidade"].as_str() { Some("leve") => 0.045, Some("maxima") => 0.16, _ => 0.15 };
+    let taxa = match regras::n(&cf, "video_mbps", 0) { m if m > 0 => m as u32 * 1_000_000, _ => (q[2] as f64 * q[3] as f64 * fps as f64 * qual).clamp(1.5e6, 80e6) as u32 };
     let (pc, mic) = (cf["video_som"] != false, cf["video_mic"] == true);
     let bruto = std::env::args().any(|a| a == "--bruto"); // teste: sem codificador
     let arq = captura::nome_novo(&captura::pasta(&cf, true), "Video", if bruto { "y4m" } else { "mp4" });
@@ -260,7 +261,7 @@ fn trabalhar(q: [i32; 4], cf: Value) -> String {
         use crate::clipador as cp;
         let alt = regras::n(&cf, "video_alt", 0).clamp(0, 4320) as u32;
         let (a, l) = if alt == 0 || alt >= q[3] as u32 { (q[3] as f64, q[2] as f64) } else { (alt as f64, q[2] as f64 * alt as f64 / q[3] as f64) };
-        let aj = cp::Aj { seg: 0.0, alt, fps, mbps: ((a * l * fps as f64 * qual * 1.15 / 1e6).round() as u32).clamp(3, 120), som: pc, mic, vol: regras::n(&cf, "video_vol_pc", 100) as f32 / 100.0, vol_mic: regras::n(&cf, "video_vol_mic", 100) as f32 / 100.0, cursor: cf["video_cursor"] != false, jogos: false };
+        let aj = cp::Aj { seg: 0.0, alt, fps, mbps: match regras::n(&cf, "video_mbps", 0) { m if m > 0 => (m as u32).min(150), _ => ((a * l * fps as f64 * qual * 1.15 / 1e6).round() as u32).clamp(3, 120) }, som: pc, mic, vol: regras::n(&cf, "video_vol_pc", 100) as f32 / 100.0, vol_mic: regras::n(&cf, "video_vol_mic", 100) as f32 / 100.0, cursor: cf["video_cursor"] != false, jogos: false, tela: String::new() };
         let vivo = Arc::new(AtomicBool::new(true));
         let v = vivo.clone();
         std::thread::spawn(move || { while VIVO.load(Relaxed) && v.load(Relaxed) { std::thread::sleep(std::time::Duration::from_millis(15)); } v.store(false, Relaxed); });

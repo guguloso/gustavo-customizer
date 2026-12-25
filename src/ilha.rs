@@ -13,20 +13,20 @@ use windows_numerics::Vector2 as P2;
 
 const MESES: [&str; 12] = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
 const SEM: [&str; 7] = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
-const TAM: [(f32, f32); 4] = [(460.0, 160.0), (360.0, 150.0), (290.0, 232.0), (340.0, 128.0)]; // musica, clima, calendario, sistema
+const TAM: [(f32, f32); 5] = [(460.0, 160.0), (360.0, 150.0), (290.0, 232.0), (340.0, 128.0), (460.0, 246.0)]; // musica, clima, calendario, sistema, equalizador
 const LARG: f32 = 640.0;
 const ALT: f32 = 290.0;
 fn h0() -> f32 { crate::topo::alt() }
 const W: u32 = 0xffffff;
 fn br(a: f32) -> Cor { Cor(W, a / 255.0) }
 #[derive(Clone)] pub enum Tipo { App { app: String, titulo: String, texto: String }, Volume(i32), Caps(bool) }
-#[derive(Clone)] enum Bot { Tocar, Prox, Ant, Ir, Aviso(String) }
+#[derive(Clone)] enum Bot { Tocar, Prox, Ant, Ir, Som(i32), Boost, AbreEq, Estilo(usize), Faixa(usize), Aviso(String) }
 pub struct Ilha {
     pub f: Folha, fx: Faixa, linha: i32, capa: Option<Foto>, vidro: Option<Foto>, bcapa: Option<ID2D1Bitmap>, bvidro: Option<ID2D1Bitmap>, tinta: Option<u32>, pub tempo: Option<Tempo>, hora: String,
-    pub aberta: bool, pag: usize, aviso: Option<(Tipo, Instant)>, w: Fis, h: Fis, op: Fis, rol: Fis, tq: Toque, ap: Option<R>, chave: String, fase: f32, bots: Vec<(R, Bot)>, luz: f32, conta: u32, fecha: Option<Instant>, abre: Option<Instant>, roda: Instant, caps: bool, ult_eq: Instant, puxa: Option<(R, f32)>,
+    pub aberta: bool, pag: usize, aviso: Option<(Tipo, Instant)>, w: Fis, h: Fis, op: Fis, rol: Fis, tq: Toque, ap: Option<R>, chave: String, fase: f32, bots: Vec<(R, Bot)>, luz: f32, conta: u32, fecha: Option<Instant>, abre: Option<Instant>, roda: Instant, caps: bool, ult_eq: Instant, puxa: Option<(R, f32)>, eqz: Option<(usize, R)>,
 }
 impl Ilha {
-    pub fn nova() -> Ilha { Ilha { f: Folha::nova("Ilha", false), fx: Default::default(), linha: -1, capa: None, vidro: None, bcapa: None, bvidro: None, tinta: None, tempo: None, hora: String::new(), aberta: false, pag: 0, aviso: None, w: Fis::nova(130.0, 460.0, 32.0), h: Fis::nova(h0(), 460.0, 32.0), op: Fis::nova(1.0, 260.0, 32.0), rol: Fis::nova(0.0, 170.0, 24.0), tq: Toque::novo(0.78), ap: None, chave: String::new(), fase: 0.0, bots: vec![], luz: -1.0, conta: 0, fecha: None, abre: None, roda: Instant::now(), caps: caps(), ult_eq: Instant::now(), puxa: None } }
+    pub fn nova() -> Ilha { Ilha { f: Folha::nova("Ilha", false), fx: Default::default(), linha: -1, capa: None, vidro: None, bcapa: None, bvidro: None, tinta: None, tempo: None, hora: String::new(), aberta: false, pag: 0, aviso: None, w: Fis::nova(130.0, 460.0, 32.0), h: Fis::nova(h0(), 460.0, 32.0), op: Fis::nova(1.0, 260.0, 32.0), rol: Fis::nova(0.0, 170.0, 24.0), tq: Toque::novo(0.78), ap: None, chave: String::new(), fase: 0.0, bots: vec![], luz: -1.0, conta: 0, fecha: None, abre: None, roda: Instant::now(), caps: caps(), ult_eq: Instant::now(), puxa: None, eqz: None } }
     pub fn posicionar(&mut self) { let (t, e) = (win::principal(), self.f.esc()); let w = (LARG * e) as i32; self.f.por(t.left + (t.right - t.left - w) / 2, t.top + (crate::topo::folga() * e).round() as i32, w, (ALT * e) as i32); }
     fn forma(&self, notch: bool) -> R { r((LARG - self.w.v) / 2.0, if notch { 0.0 } else { 3.0 }, self.w.v, self.h.v) }
     fn tem_letra(&self, c: &crate::barra::Cfg) -> bool { self.pag == 0 && self.fx.est != Est::Nada && c.b("letra", true) && self.fx.letra.len() > 1 }
@@ -126,21 +126,27 @@ pub fn conferir(c: &mut Casca) {
     if k != c.ilha.caps { c.ilha.caps = k; avisar(c, Tipo::Caps(k), 1500); }
     c.ilha.conta += 1;
     if c.ilha.conta % 150 == 20 && c.cfg.s("ilha_cor", "musica") != "preta" && c.ilha.f.vis { c.ilha.luz = 0.0; c.ilha.f.suja = true; } // reflexo de luz a cada 30 segundos: a barra inteira redesenha enquanto ele passa
-    if c.ilha.aberta && c.ilha.fecha.is_none() && c.ilha.puxa.is_none() && !sobre(c) { c.ilha.fecha = Some(Instant::now() + Duration::from_millis(200)); }
+    if c.ilha.aberta && c.ilha.fecha.is_none() && c.ilha.puxa.is_none() && c.ilha.eqz.is_none() && !sobre(c) { c.ilha.fecha = Some(Instant::now() + Duration::from_millis(200)); }
 }
 pub fn entrada(c: &mut Casca, e: Ent, p: (f32, f32)) {
     match e {
         Ent::Move if c.ilha.puxa.is_some() => { let q = c.ilha.puxa.unwrap().0; c.ilha.puxa = Some((q, ((p.0 - q.x) / q.w).clamp(0.0, 1.0))); c.ilha.fecha = None; c.ilha.f.suja = true; }
+        Ent::Move if c.ilha.eqz.is_some() => { let (k, q) = c.ilha.eqz.unwrap(); por_faixa(c, k, 12.0 - ((p.1 - q.y) / q.h).clamp(0.0, 1.0) * 24.0); c.ilha.fecha = None; }
         Ent::Move => { c.ilha.fecha = None; if !c.ilha.aberta && c.ilha.abre.is_none() { c.ilha.abre = Some(Instant::now() + Duration::from_millis(35)); } }
         Ent::Sai => { c.ilha.fecha = Some(Instant::now() + Duration::from_millis(260)); c.ilha.abre = None; }
         Ent::Baixa(Bt::E) if c.ilha.fx.dur > 2.0 && c.ilha.bots.iter().any(|b| matches!(b.1, Bot::Ir) && b.0.tem(p)) => { let q = c.ilha.bots.iter().find(|b| matches!(b.1, Bot::Ir)).unwrap().0; c.ilha.puxa = Some((q, ((p.0 - q.x) / q.w).clamp(0.0, 1.0))); c.ilha.f.suja = true; }
         Ent::Sobe(Bt::E) if c.ilha.puxa.is_some() => { let (_, v) = c.ilha.puxa.take().unwrap(); let t = c.ilha.fx.dur * v as f64; c.ilha.fx.ir(t); midia::manda(Cmd::Ir(t)); c.ilha.f.suja = true; }
-        Ent::Baixa(Bt::E) => { c.ilha.ap = c.ilha.bots.iter().find(|b| b.0.tem(p)).map(|b| b.0); c.ilha.tq.apertar(); }
+        Ent::Baixa(Bt::E) if faixa_em(&c.ilha.bots, p).is_some() => { let (k, q) = faixa_em(&c.ilha.bots, p).unwrap(); let q = q.dentro(10.0); c.ilha.eqz = Some((k, q)); por_faixa(c, k, 12.0 - ((p.1 - q.y) / q.h).clamp(0.0, 1.0) * 24.0); }
+        Ent::Sobe(Bt::E) if c.ilha.eqz.is_some() => { c.ilha.eqz = None; guardar_eq(c); }
+        Ent::Baixa(Bt::E) => { win::no_topo(c.ilha.f.h); c.ilha.ap = c.ilha.bots.iter().find(|b| b.0.tem(p)).map(|b| b.0); c.ilha.tq.apertar(); }
         Ent::Sobe(Bt::E) => {
             c.ilha.tq.soltar();
             if let Some((_, b)) = c.ilha.bots.iter().find(|b| b.0.tem(p)).cloned() { match b {
                 Bot::Tocar => midia::manda(Cmd::Tocar), Bot::Prox => midia::manda(Cmd::Prox), Bot::Ant => midia::manda(Cmd::Ant),
                 Bot::Ir => {}
+                Bot::AbreEq => { c.ilha.pag = 4; mudar(c); } Bot::Faixa(_) => {}
+                Bot::Estilo(k) => { c.gravar(&[("eq_nome", serde_json::json!(crate::reforco::ESTILOS[k].0))]); c.mudou("eq_nome"); c.ilha.f.suja = true; }
+                Bot::Som(d) => crate::reforco::mais(d), Bot::Boost => { crate::reforco::proximo(); c.ilha.f.suja = true; }
                 Bot::Aviso(a) => { c.ilha.aviso = None; mudar(c); c.ativar(&a); }
             } }
         }
@@ -149,16 +155,24 @@ pub fn entrada(c: &mut Casca, e: Ent, p: (f32, f32)) {
             let pg = |p: &'static str| -> Option<Acao> { Some(Box::new(move |c: &mut Casca| c.pagina(p))) };
             c.abrir_menu(q.0, q.1, false, vec![("Ajustar a ilha".into(), pg("ilha")), ("Letra da música".into(), pg("letras")), ("Papel de cada música".into(), pg("musicas")), (String::new(), None), ("Todos os ajustes".into(), pg("inicio"))]);
         }
-        Ent::Roda(d) if c.ilha.aberta && c.ilha.roda.elapsed().as_millis() > 220 => { c.ilha.roda = Instant::now(); c.ilha.pag = (c.ilha.pag as i32 + if d < 0.0 { 1 } else { 3 }) as usize % 4; mudar(c); }
+        Ent::Roda(d) if c.ilha.aberta && faixa_em(&c.ilha.bots, c.ilha.f.cursor()).is_some() => { let k = faixa_em(&c.ilha.bots, c.ilha.f.cursor()).unwrap().0; let v = crate::reforco::eq()[k]; por_faixa(c, k, v + d.signum()); guardar_eq(c); }
+        Ent::Roda(d) if c.ilha.aberta && zona_som(&c.ilha.bots).is_some_and(|q| q.tem(c.ilha.f.cursor())) => crate::reforco::mais(if d > 0.0 { 5 } else { -5 }),
+        Ent::Roda(d) if c.ilha.aberta && c.ilha.roda.elapsed().as_millis() > 220 => { c.ilha.roda = Instant::now(); c.ilha.pag = (c.ilha.pag as i32 + if d < 0.0 { 1 } else { 4 }) as usize % 5; mudar(c); }
         _ => {}
     }
 }
+fn faixa_em(b: &[(R, Bot)], p: (f32, f32)) -> Option<(usize, R)> { b.iter().find_map(|b| match b.1 { Bot::Faixa(k) if b.0.tem(p) => Some((k, b.0)), _ => None }) }
+fn por_faixa(c: &mut Casca, k: usize, v: f32) { let mut e = crate::reforco::eq(); e[k] = if v.abs() < 0.6 { 0.0 } else { v.clamp(-12.0, 12.0) }; crate::reforco::por_eq(&e); c.ilha.f.suja = true; }
+fn guardar_eq(c: &mut Casca) { let e = crate::reforco::eq(); c.gravar(&[("eq_nome", serde_json::json!("meu")), ("eq", serde_json::json!(e.map(|v| (v * 10.0).round() / 10.0)))]); c.ilha.f.suja = true; }
+/// Do botao de diminuir ate o de aumentar: a rodinha do mouse vale aqui.
+fn zona_som(b: &[(R, Bot)]) -> Option<R> { let f = |s: bool| b.iter().find(|b| matches!(b.1, Bot::Som(d) if (d > 0) == s)).map(|b| b.0); let (a, z) = (f(false)?, f(true)?); Some(r(a.x, a.y, z.x + z.w - a.x, a.h)) }
 fn mmss(s: f64) -> String { format!("{}:{:02}", s as i64 / 60, s as i64 % 60) }
 pub fn quadro(c: &mut Casca) -> bool {
     let ag = Instant::now();
     if c.ilha.aviso.as_ref().is_some_and(|a| a.1 <= ag) { c.ilha.aviso = None; mudar(c); }
-    if c.ilha.puxa.is_none() && c.ilha.fecha.is_some_and(|t| t <= ag) { c.ilha.fecha = None; if !sobre(c) { abrir(c, false); } }
+    if c.ilha.puxa.is_none() && c.ilha.eqz.is_none() && c.ilha.fecha.is_some_and(|t| t <= ag) { c.ilha.fecha = None; if !sobre(c) { abrir(c, false); } }
     if c.ilha.abre.is_some_and(|t| t <= ag) { c.ilha.abre = None; if sobre(c) { abrir(c, true); } }
+    crate::reforco::VENDO.store(c.ilha.aberta && (c.ilha.pag == 0 || c.ilha.pag == 4) && c.ilha.f.vis, std::sync::atomic::Ordering::Relaxed);
     let espera = c.ilha.fecha.is_some() || c.ilha.abre.is_some();
     if c.ilha.aberta && c.ilha.pag == 0 && c.ilha.tem_letra(&c.cfg) != (c.ilha.h.alvo > 200.0) { mudar(c); } // a letra chegou com o painel ja aberto
     // as ondinhas e a barra de tempo pedem poucos quadros, nao todos
@@ -197,10 +211,10 @@ pub fn quadro(c: &mut Casca) -> bool {
         let d = Des { i: i2, cfg, capa: bc.as_ref(), op: i2.op.v.clamp(0.0, 1.0), cor: tema.or(i2.tinta).unwrap_or(W), uso };
         if q.h > h0() + 12.0 { for k in 0..7 { let k = k as f32; if let Some(g) = contorno(u, r(q.x - k * 1.6, q.y, q.w + k * 3.2, q.h + k * 2.0), notch) { u.encher(&g, Cor(0, 0.035)); } } } // sombra so quando aberta
         let Some(g) = contorno(u, q, notch) else { return };
-        let op = cfg.n("ilha_opac", 100) as f32 / 100.0;
+        let op = if solido() { 1.0 } else { cfg.n("ilha_opac", 100) as f32 / 100.0 };
         let pr = crate::visual::hex(&cfg.s("ilha_tinta", "")).filter(|_| modo == "propria");
         if modo == "preta" { u.encher(&g, Cor(0, op)); } else if let Some(p) = pr { match crate::visual::hex(&cfg.s("ilha_tinta2", "")) { Some(p2) => { let t = u.tinta((q.x, q.y), (q.x + q.w, q.y + q.h), &[(0.0, Cor(p, op)), (1.0, Cor(p2, op))], 1.0); u.encher_com(&g, t.as_ref()); } None => u.encher(&g, Cor(p, op)) } } else {
-            let ab = (0.62 + 0.35 * ((q.h - 26.0) / 50.0).clamp(0.0, 1.0)) * op;
+            let ab = if solido() { 1.0 } else { (0.62 + 0.35 * ((q.h - 26.0) / 50.0).clamp(0.0, 1.0)) * op };
             if let (Some(b), "musica", true) = (&bv, modo.as_str(), i2.fx.est != Est::Nada && tema.is_none()) { let t = u.tinta_foto(b, r(q.x, q.y + (q.h - q.w) / 2.0, q.w, q.w), ab); u.encher_com(&g, t.as_ref()); }
             else { let c = if let (Some(t), "musica") = (tema, modo.as_str()) { t } else if modo == "musica" && i2.fx.est != Est::Nada { i2.tinta.unwrap_or(0x84848c) } else { 0x84848c }; let t = u.tinta((q.x, q.y), (q.x + q.w / 2.0, q.y + q.h), &[(0.0, Cor(mistura(c, 0, 0.55), 1.0)), (1.0, Cor(mistura(c, 0, 0.82), 1.0))], ab); u.encher_com(&g, t.as_ref()); }
             if let Some(g) = contorno(u, q.dentro(0.5), notch) { let l = u.tinta((q.x, q.y), (q.x, q.y + q.h), &[(0.0, br(125.0)), (1.0, br(28.0))], 1.0); u.tracar_com(&g, l.as_ref(), 1.0); }
@@ -211,8 +225,8 @@ pub fn quadro(c: &mut Casca) -> bool {
             if i2.aviso.is_some() { d.aviso(u, q, &mut bots); }
             else if i2.aberta {
                 let a = r((LARG - i2.w.alvo) / 2.0, q.y, i2.w.alvo, i2.h.alvo);
-                match i2.pag { 0 => d.musica(u, a, &mut bots), 1 => d.clima(u, a), 2 => d.calendario(u, a), _ => d.sistema(u, a) }
-                for k in 0..4 { u.bola(a.x + a.w / 2.0 + (k as f32 - 1.5) * 9.0, a.y + a.h - 8.0, 2.0, d.b(if k == i2.pag { 220.0 } else { 60.0 })); }
+                match i2.pag { 0 => d.musica(u, a, &mut bots), 1 => d.clima(u, a), 2 => d.calendario(u, a), 4 => d.equalizador(u, a, &mut bots), _ => d.sistema(u, a) }
+                for k in 0..5 { u.bola(a.x + a.w / 2.0 + (k as f32 - 2.0) * 9.0, a.y + a.h - 8.0, 2.0, d.b(if k == i2.pag { 220.0 } else { 60.0 })); }
             } else { d.mini(u, q); }
         });
         u.mao = bots.iter().any(|b: &(R, Bot)| b.0.tem(u.mouse));
@@ -323,6 +337,84 @@ impl Des<'_> {
         self.botao(u, cx - 60.0, cy, ic::VOLTA, 19.0, Bot::Ant, bots);
         self.botao(u, cx, cy, if f.est == Est::Toca { ic::PAUSE } else { ic::PLAY }, 24.0, Bot::Tocar, bots);
         self.botao(u, cx + 60.0, cy, ic::AVANCA, 19.0, Bot::Prox, bots);
+        if self.cfg.b("ilha_som", true) { self.volume(u, q, cy, bots); }
+    }
+    /// Volume so da musica, de um lado, e o Boost, do outro.
+    fn volume(&self, u: &mut Ui, q: R, cy: f32, bots: &mut Vec<(R, Bot)>) {
+        use std::sync::atomic::Ordering::Relaxed;
+        let v = match crate::reforco::VOLM.load(Relaxed) { -1 => crate::monitores::VOL.load(Relaxed), v => v };
+        let x = q.x + 18.0;
+        for (k, d) in [(0.0, -5), (78.0, 5)] {
+            let c = (x + 13.0 + k, cy);
+            let b = r(c.0 - 13.0, c.1 - 13.0, 26.0, 26.0);
+            if self.i.ap.is_some_and(|a| a.tem(c)) { u.escala(c.0, c.1, self.i.tq.f.v); }
+            u.bola(c.0, c.1, 13.0, self.b(if b.tem(u.mouse) { 44.0 } else { 24.0 }));
+            u.ret(r(c.0 - 5.0, c.1 - 0.9, 10.0, 1.8), 0.9, self.b(240.0));
+            if d > 0 { u.ret(r(c.0 - 0.9, c.1 - 5.0, 1.8, 10.0), 0.9, self.b(240.0)); }
+            u.escala(0.0, 0.0, 1.0);
+            bots.push((b, Bot::Som(d)));
+        }
+        u.txt(r(x + 27.0, cy - 12.0, 50.0, 16.0), &if v == 0 { "Mudo".into() } else { format!("{v}%") }, 12.0, 600, self.b(235.0), Al::C);
+        let t = r(x + 34.0, cy + 7.0, 36.0, 3.0);
+        u.ret(t, 1.5, self.b(45.0));
+        if v > 0 { u.ret(r(t.x, t.y, (t.w * v as f32 / 100.0).max(3.0), t.h), 1.5, Cor(self.cor, self.op)); }
+        // tres reguinhas: abre o equalizador
+        let c = (q.x + q.w - 18.0 - 84.0 - 21.0, cy);
+        let (b, on) = (r(c.0 - 13.0, c.1 - 13.0, 26.0, 26.0), crate::reforco::usa_eq());
+        if self.i.ap.is_some_and(|a| a.tem(c)) { u.escala(c.0, c.1, self.i.tq.f.v); }
+        u.bola(c.0, c.1, 13.0, if on { Cor(self.cor, self.op) } else { self.b(if b.tem(u.mouse) { 44.0 } else { 24.0 }) });
+        let tx = if on { self.sobre_cor() } else { self.b(230.0) };
+        for (k, y) in [(-4.5, 2.0), (0.0, -2.5), (4.5, 0.5)] { u.ret(r(c.0 + k - 0.7, c.1 - 5.5, 1.4, 11.0), 0.7, Cor(tx.0, tx.1 * 0.55)); u.bola(c.0 + k, c.1 + y, 2.0, tx); }
+        u.escala(0.0, 0.0, 1.0);
+        bots.push((b, Bot::AbreEq));
+        self.boost(u, q, cy, bots);
+    }
+    fn sobre_cor(&self) -> Cor { let c = self.cor; Cor(if (c >> 16 & 255) * 299 + (c >> 8 & 255) * 587 + (c & 255) * 114 > 140_000 { 0x101014 } else { W }, self.op) }
+    fn equalizador(&self, u: &mut Ui, q: R, bots: &mut Vec<(R, Bot)>) {
+        use crate::{limitador::FREQ, reforco::*};
+        u.txt(r(q.x + 22.0, q.y + 16.0, 200.0, 24.0), "Equalizador", 15.0, 600, self.b(255.0), Al::E);
+        self.boost(u, q, q.y + 28.0, bots);
+        let nome = self.cfg.s("eq_nome", "normal");
+        let l = (q.w - 36.0 - 5.0 * 6.0) / 6.0;
+        for (k, e) in ESTILOS.iter().enumerate() {
+            let b = r(q.x + 18.0 + k as f32 * (l + 6.0), q.y + 52.0, l, 26.0);
+            let on = nome == e.0;
+            u.ret(b, 13.0, if on { Cor(self.cor, self.op) } else { self.b(if b.tem(u.mouse) { 44.0 } else { 24.0 }) });
+            u.txt(b, e.1, 11.5, 600, if on { self.sobre_cor() } else { self.b(215.0) }, Al::C);
+            bots.push((b, Bot::Estilo(k)));
+        }
+        let v = eq();
+        let p = (q.w - 36.0) / v.len() as f32;
+        let (y0, h) = (q.y + 98.0, 96.0);
+        u.ret(r(q.x + 24.0, y0 + h / 2.0 - 0.5, q.w - 48.0, 1.0), 0.0, self.b(26.0));
+        for (k, v) in v.into_iter().enumerate() {
+            let x = q.x + 18.0 + p * (k as f32 + 0.5);
+            let meu = self.i.eqz.is_some_and(|e| e.0 == k);
+            let z = r(x - p / 2.0, y0 - 10.0, p, h + 20.0);
+            let s = meu || self.i.eqz.is_none() && z.tem(u.mouse);
+            u.ret(r(x - 2.0, y0, 4.0, h), 2.0, self.b(38.0));
+            let y = y0 + h * (0.5 - v / 24.0);
+            let m = y0 + h / 2.0;
+            u.ret(r(x - 2.0, y.min(m), 4.0, (y - m).abs().max(0.1)), 2.0, Cor(self.cor, self.op));
+            u.bola(x, y + 0.8, if s { 9.0 } else { 7.5 }, Cor(0, 0.22 * self.op));
+            u.bola(x, y, if s { 8.5 } else { 7.0 }, Cor(W, self.op));
+            let f = FREQ[k];
+            let t = if s { format!("{v:+.0}").replace("+0", "0").replace("-0", "0") } else if f >= 1000.0 { format!("{}k", f / 1000.0).replace('.', ",") } else { format!("{f:.0}") };
+            u.txt(r(x - p / 2.0, y0 + h + 11.0, p, 16.0), &t, 11.0, if s { 700 } else { 500 }, self.b(if s { 255.0 } else { 150.0 }), Al::C);
+            bots.push((z, Bot::Faixa(k)));
+        }
+    }
+    fn boost(&self, u: &mut Ui, q: R, cy: f32, bots: &mut Vec<(R, Bot)>) {
+        let g = crate::reforco::GANHO.load(std::sync::atomic::Ordering::Relaxed);
+        let b = r(q.x + q.w - 18.0 - 84.0, cy - 13.0, 84.0, 26.0);
+        if self.i.ap.is_some_and(|a| a.tem((b.x + b.w / 2.0, cy))) { u.escala(b.x + b.w / 2.0, cy, 0.5 + 0.5 * self.i.tq.f.v); }
+        let on = g > 100;
+        u.ret(b, 13.0, if on { Cor(self.cor, self.op * if b.tem(u.mouse) { 0.86 } else { 1.0 }) } else { self.b(if b.tem(u.mouse) { 44.0 } else { 24.0 }) });
+        let tx = if on { self.sobre_cor() } else { self.b(210.0) };
+        u.ico(b.x + 17.0, cy, 14.0, ic::SOM, tx);
+        u.txt(r(b.x + 27.0, b.y, 50.0, 26.0), &if on { format!("+{}%", g - 100) } else { "Boost".into() }, 12.0, 600, tx, Al::C);
+        u.escala(0.0, 0.0, 1.0);
+        bots.push((b, Bot::Boost));
     }
     /// Verso atual em destaque, com os vizinhos rolando atras.
     fn letra(&self, u: &mut Ui, q: R) {

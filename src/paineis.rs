@@ -40,7 +40,7 @@ pub fn quadro(c: &mut Casca) -> bool {
     if p.tipo == 1 && !p.viu { // vidro: o que esta atras, embacado, antes de o painel aparecer
         p.viu = true;
         let b = (8.0 * e) as i32;
-        if c.cfg.b("vidro", true) { p.fundo = win::foto(RECT { left: x + b, top: p.y + 2 + b, right: x + pw - b, bottom: p.y + 2 + ph - b }).map(|f| f.embacar(12)); }
+        if c.cfg.b("vidro", true) && !solido() { p.fundo = win::foto(RECT { left: x + b, top: p.y + 2 + b, right: x + pw - b, bottom: p.y + 2 + ph - b }).map(|f| f.embacar(12)); }
     }
     let quieto = c.cfg.b("perturbe", false);
     let mut bf = p.bf.take();

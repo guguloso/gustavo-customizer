@@ -2,8 +2,8 @@
 mod acoes; mod atualiza; mod janelinha; mod oficina; mod alttab; mod ajustes; mod apps; mod barra; mod basicos; mod bandeja; mod camada; mod clipador; mod mp4;
 mod visual; mod letras; mod anima; mod plugins; mod painel;
 mod yt;
-mod loja;
-mod tocador; mod captura; mod casca; mod cena; mod avisos_db; mod busca;
+mod loja; mod reforco; mod espera; mod arrasta; mod limitador;
+mod tocador; mod captura; mod casca; mod cena; mod aparelhos; mod avisos_db; mod busca;
 mod clipe; mod dock; mod energia; mod fundo; mod gravador; mod hub; mod ic; mod ilha; mod instala; mod janelas; mod memoria; mod mesa; mod midia; mod musicas; mod monitores; mod msi; mod paginas; mod paineis; mod appinfo; mod central; mod pagina; mod palco; mod papel; mod particulas; mod pc; mod programas; mod quedas; mod raycast; mod reg; mod regras; mod script; mod seletor; mod shader; mod som; mod sons; mod tarefas; mod terminal; mod texto; mod tiles; mod topo; mod video; mod we; mod win; mod ui;
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::time::Instant;
@@ -34,6 +34,8 @@ pub fn hwnd() -> HWND { unsafe { FindWindowW(w!("VisualCleanApp"), None).unwrap_
 
 fn main() {
     let mut arg: Vec<String> = std::env::args().skip(1).collect();
+    let pronta = arg.first().is_some_and(|a| a == "--espera"); // copia carregada antes, para o atalho abrir na hora
+    if pronta { match espera::esperar() { Some(a) => arg = a, None => return } }
     // "--pagina barra": "--barra" sozinho ja e a barra em si
     let pagina = arg.first().is_some_and(|a| a == "--pagina") && arg.len() > 1;
     if pagina { let p = arg.remove(1); arg[0] = format!("--{p}"); }
@@ -59,7 +61,7 @@ fn main() {
     if !pagina && arg.first().is_some_and(|a| a == "--atualizar") { return janelinha::atualizar(); }
     if !pagina && arg.first().is_some_and(|a| a == "--oficina") { return oficina::processo(arg.get(1).map_or("", |s| s)); }
     if !pagina && arg.first().is_some_and(|a| a == "--avisos") { return monitores::leitor(); }
-    instala::preparar(pagina || !arg.iter().any(|a| a == "--barra" || a == "--vigia" || a == "--desfazer"));
+    if !pronta { instala::preparar(pagina || !arg.iter().any(|a| a == "--barra" || a == "--vigia" || a == "--desfazer")); }
     if !pagina && arg.first().is_some_and(|a| a == "--desfazer") { std::process::exit(paginas::desfazer_tudo() as i32); }
     if !pagina && arg.first().is_some_and(|a| a == "--barra") { return casca::abrir(arg.iter().any(|a| a == "--esperar")); }
     if !pagina && arg.first().is_some_and(|a| a == "--vigia") { return casca::vigia(arg.get(1).and_then(|p| p.parse().ok()).unwrap_or(0)); }
@@ -106,6 +108,9 @@ fn main() {
         cor.fundo(|c| c.manda(Msg::Pc(Box::new(pc::Pc::ler()))));
         SetTimer(Some(h), 1, 1000, None);
         let _ = ShowWindow(h, SW_SHOW);
+        if pronta { let _ = SetForegroundWindow(h); }
+        let _ = windows::Win32::Graphics::Gdi::UpdateWindow(h);
+        espera::mostrou("ajustes");
         let mut m = MSG::default();
         while GetMessageW(&mut m, None, 0, 0).as_bool() { let _ = TranslateMessage(&m); DispatchMessageW(&m); }
     }

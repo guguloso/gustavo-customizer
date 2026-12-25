@@ -22,7 +22,7 @@ const CMDS: &[(&str, &str, char, u32, &str)] = &[
     ("Bloquear o PC", "travar sair", ic::CADEADO, 0x8e8e93, "bloquear"), ("Reiniciar o PC", "restart", ic::UNDO, 0xff9f0a, "pc_reiniciar"), ("Desligar o PC", "shutdown", ic::POWER, 0xff453a, "pc_desligar"), ("Reiniciar a barra", "travou", ic::UNDO, 0x8e8e93, "reiniciar"),
 ];
 #[derive(Clone)] enum It { Sec(&'static str), App(usize), Cmd(usize), Conta(String, String), Web(String), Site(String) }
-pub struct Busca { pub f: Folha, t: String, l: Vec<It>, sel: usize, rol: Fis, max: f32, op: Fis, fundo: Option<Foto>, bf: Option<ID2D1Bitmap>, abriu: Instant, lugar: (i32, i32), rato: (f32, f32), mexeu: bool }
+pub struct Busca { pub f: Folha, t: String, l: Vec<It>, sel: usize, rol: Fis, max: f32, op: Fis, fundo: Option<Foto>, bf: Option<ID2D1Bitmap>, abriu: Instant, lugar: (i32, i32), rato: (f32, f32), mexeu: bool, perdeu: Option<Instant> }
 fn usos() -> Value { std::fs::read_to_string(dados().join("usos.json")).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or(json!({})) }
 /// Conta o uso, para o que a pessoa abre mais vir primeiro.
 pub fn usar(k: &str) { let mut j = usos(); let n = j[k][0].as_u64().unwrap_or(0) + 1; j[k] = json!([n, std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())]); let _ = std::fs::write(dados().join("usos.json"), j.to_string()); }
@@ -65,7 +65,7 @@ fn conta(s: &str) -> Option<f64> {
 fn numero(v: f64) -> String { let s = format!("{:.6}", v); let s = s.trim_end_matches('0').trim_end_matches('.'); let (a, b) = s.split_once('.').unwrap_or((s, "")); let neg = a.starts_with('-'); let a = a.trim_start_matches('-'); let mut o = String::new(); for (k, c) in a.chars().enumerate() { if k > 0 && (a.len() - k) % 3 == 0 { o.push('.'); } o.push(c); } format!("{}{o}{}", if neg { "-" } else { "" }, if b.is_empty() { String::new() } else { format!(",{b}") }) }
 
 impl Busca {
-    pub fn nova() -> Busca { Busca { f: Folha::nova("Busca", true), t: String::new(), l: vec![], sel: 0, rol: Fis::nova(0.0, 420.0, 40.0), max: 0.0, op: Fis::nova(0.0, 700.0, 50.0), fundo: None, bf: None, abriu: Instant::now(), lugar: (0, 0), rato: (0.0, 0.0), mexeu: false } }
+    pub fn nova() -> Busca { Busca { f: Folha::nova("Busca", true), t: String::new(), l: vec![], sel: 0, rol: Fis::nova(0.0, 420.0, 40.0), max: 0.0, op: Fis::nova(0.0, 700.0, 50.0), fundo: None, bf: None, abriu: Instant::now(), lugar: (0, 0), rato: (0.0, 0.0), mexeu: false, perdeu: None } }
     pub fn sumir(&mut self) { self.op.para(0.0); self.f.mostrar(false); self.fundo = None; self.bf = None; }
     pub fn fechar(&mut self) { self.op.alvo = 0.0; self.f.suja = true; }
     fn alt(i: &It) -> f32 { if matches!(i, It::Sec(_)) { SEC } else { LIN } }
@@ -102,11 +102,14 @@ fn filtrar(c: &mut Casca) {
     b.rol.para(0.0);
     b.f.suja = true;
 }
+pub fn aberta(c: &Casca) -> bool { c.bus.f.vis && c.bus.op.alvo > 0.5 }
+pub fn perdeu(c: &Casca) -> Option<Instant> { c.bus.perdeu }
 pub fn alternar(c: &mut Casca) {
+    if c.bus.perdeu.take().is_some_and(|t| t.elapsed().as_millis() < 350) { return; } // o proprio clique no botao ja fechou
     if c.bus.f.vis && c.bus.op.alvo > 0.5 { return fechar(c); }
     if c.progs.f.vis { c.progs.sumir(); }
     let t = win::principal();
-    let vidro = c.cfg.b("vidro", true);
+    let vidro = c.cfg.b("vidro", true) && !solido();
     let b = &mut c.bus;
     let e = b.f.esc();
     let (w, h) = (((W + 2.0 * M) * e) as i32, ((H + 2.0 * M) * e) as i32);
@@ -176,7 +179,7 @@ pub fn quadro(c: &mut Casca) -> bool {
     if b.f.mouse != b.rato && b.f.mouse.0 >= 0.0 { b.rato = b.f.mouse; if let Some(k) = b.sob(b.f.mouse) { b.sel = k; } }
     let es = estilo();
     let cor = crate::visual::hex(&c.cfg.s("prog_cor", "")).or(es.painel).unwrap_or(0x1b1b1e);
-    let vd = c.cfg.g("prog_opac").and_then(|v| v.as_f64()).map_or(if b.fundo.is_some() { 0.84 } else { 0.985 }, |v| v as f32);
+    let vd = if solido() { 1.0 } else { c.cfg.g("prog_opac").and_then(|v| v.as_f64()).map_or(if b.fundo.is_some() { 0.84 } else { 0.985 }, |v| v as f32) };
     let ap = c.progs.nomes();
     let png = c.progs.pngs();
     let abertos = c.dock.abertos();
@@ -270,7 +273,7 @@ pub fn entrada(c: &mut Casca, e: Ent, p: (f32, f32)) {
             0x26 => c.bus.andar(-1), 0x28 => c.bus.andar(1), 0x09 => c.bus.andar(1),
             _ => {}
         },
-        Ent::Perdeu if c.bus.abriu.elapsed().as_millis() > 400 => fechar(c),
+        Ent::Perdeu if c.bus.abriu.elapsed().as_millis() > 400 => { if c.bus.op.alvo > 0.5 { c.bus.perdeu = Some(Instant::now()); } fechar(c) }
         _ => {}
     }
 }

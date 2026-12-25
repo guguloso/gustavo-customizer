@@ -27,7 +27,7 @@ pub fn casa(exe: &str, nome: &str, outro: &str) -> bool {
     if fa == "update.exe" || fa.is_empty() || fa == fb && avo(&a) == avo(&b) { return !base.is_empty() && nome.to_lowercase().replace(' ', "").contains(&base); }
     base == "steamwebhelper" && a.ends_with("\\steam.exe")
 }
-pub struct Dock { pub f: Folha, l: Vec<Item>, mx: Option<f32>, pub oculto: bool, desde: Instant, pub permitido: bool, desl: Fis, mesa: Option<Foto>, fundo: Option<Foto>, coberto: bool, bf: Option<ID2D1Bitmap>, ap: Option<u32>, arr: Option<u32>, px: f32, contei: String, frente: isize, refazer: bool, fo: (i32, i32), lado: u8 }
+pub struct Dock { pub f: Folha, l: Vec<Item>, mx: Option<f32>, pub oculto: bool, desde: Instant, pub permitido: bool, desl: Fis, mesa: Option<Foto>, fundo: Option<Foto>, coberto: bool, bf: Option<ID2D1Bitmap>, ap: Option<u32>, arr: Option<u32>, px: f32, contei: String, frente: isize, refazer: bool, fo: (i32, i32), lado: u8, ia_fechar: bool, trouxe: Option<u32>, para: Option<(u32, Instant)> }
 struct Med { t: f32, zoom: f32, vao: f32, baixo: f32, pil: f32 }
 fn med(c: &Cfg) -> Med { let t = c.n("dock_tam", 44) as f32; Med { t, zoom: if c.s("dock_mouse", "lupa") == "lupa" { c.n("dock_zoom", 55) as f32 / 100.0 } else { 0.0 }, vao: c.n("dock_vao", 6) as f32, baixo: c.n("dock_baixo", 7) as f32, pil: t + 18.0 } }
 impl Item {
@@ -41,7 +41,7 @@ impl Dock {
     pub fn para_script(&self) -> Vec<(String, bool, bool, f32)> { self.l.iter().filter(|i| !matches!(i.t, T::Sep | T::Mus)).map(|i| (i.nome.clone(), !i.hs.is_empty(), i.hs.contains(&self.frente), i.z.v.clamp(0.0, 1.0))).collect() }
     /// Some na hora, sem animacao; volta sozinho quando for permitido de novo.
     pub fn sumir(&mut self) { self.oculto = true; self.desl.alvo = 90.0; self.desl.v = 90.0; self.f.mostrar(false); }
-    pub fn novo() -> Dock { Dock { f: Folha::nova("Dock", false), l: vec![], mx: None, oculto: true, desde: Instant::now(), permitido: true, desl: Fis::nova(200.0, 420.0, 38.0), mesa: None, fundo: None, coberto: false, bf: None, ap: None, arr: None, px: 0.0, contei: String::new(), frente: 0, refazer: false, fo: (0, 0), lado: 0 } }
+    pub fn novo() -> Dock { Dock { f: Folha::nova("Dock", false), l: vec![], mx: None, oculto: true, desde: Instant::now(), permitido: true, desl: Fis::nova(200.0, 420.0, 38.0), mesa: None, fundo: None, coberto: false, bf: None, ap: None, arr: None, px: 0.0, contei: String::new(), frente: 0, refazer: false, fo: (0, 0), lado: 0, ia_fechar: false, trouxe: None, para: None } }
     pub fn recarregar(&mut self, c: &Cfg) {
         let velhos = std::mem::take(&mut self.l);
         let lista = |k: &str| c.v.get(k).and_then(|v| v.as_array()).cloned().unwrap_or_default();
@@ -196,12 +196,12 @@ pub fn quadro(c: &mut Casca) -> bool {
     let fa = (20.0 + c.cfg.n("forca", 45) as f32 * 2.1).min(235.0) / 255.0;
     let vidro = match nt { "branca" => Cor(0xebebf0, fa * 0.66), "preta" => Cor(0x121214, (fa * 1.1).min(1.0)), "icone" => Cor(mistura(tin, 0xffffff, 0.1), fa * 0.92), _ => Cor(if claro() { 0xf6f6f8 } else { 0x1c1c1f }, fa) };
     let cc = |k: &str| crate::visual::hex(&c.cfg.s(k, ""));
-    let opa = c.cfg.f("dock_opac", 0.9) as f32;
+    let opa = if solido() { 1.0 } else { c.cfg.f("dock_opac", 0.9) as f32 };
     let (c1, c2, cb, ponto) = (c.vis.fundo[0].or_else(|| cc("dock_cor")).or(tinge), c.vis.fundo[1].or_else(|| cc("dock_cor2")), c.vis.fundo[2].or_else(|| cc("dock_borda")), cc("dock_ponto"));
     let vidro = match c1 { Some(x) => Cor(x, opa), None => if c.cfg.g("dock_opac").is_some() { Cor(vidro.0, opa) } else { vidro } };
     let poses = &c.vis.poses;
     let z = (m.pil * c.cfg.n("dock_canto", 68) as f32 / 200.0).round();
-    let (fosco, nomes, letra) = (c.cfg.b("vidro", true), c.cfg.b("dock_nomes", true) && c.menu.is_none(), c.cfg.b("letra", true));
+    let (fosco, nomes, letra) = (c.cfg.b("vidro", true) && !solido(), c.cfg.b("dock_nomes", true) && c.menu.is_none(), c.cfg.b("letra", true));
     let toca = c.ilha.tocando().map(|(f, v, b)| (f.titulo.clone(), if letra && !v.is_empty() { v.to_string() } else { f.artista.clone() }, f.est == midia::Est::Toca, b.cloned()));
     let mut bf = d.bf.take();
     let fl: *mut Folha = &mut d.f;
@@ -215,7 +215,7 @@ pub fn quadro(c: &mut Casca) -> bool {
         if bf.is_none() { bf = d2.fundo.as_ref().and_then(|f| u.de_pontos(&f.px, f.w, f.h)); }
         u.fixo = true;
         for k in 0..6 { let k = k as f32; u.ret(r(pil.x - k, pil.y - k + 2.0, pil.w + 2.0 * k, pil.h + 2.0 * k - 2.0), z + k, Cor(0, 0.031)); } // sombra leve, no mesmo contorno
-        if let (true, Some(b)) = (fosco, &bf) { let (lw, lh) = d2.fundo.as_ref().map_or((1.0, 1.0), |f| (f.w as f32 / e, f.h as f32 / e)); let t = u.tinta_foto(b, r(-dx, -dy, lw, lh), 1.0); u.ret_com(pil, z, t.as_ref()); u.ret(pil, z, vidro); } else { u.ret(pil, z, Cor(vidro.0, if c1.is_some() { opa } else { 0.88 })); }
+        if let (true, Some(b)) = (fosco, &bf) { let (lw, lh) = d2.fundo.as_ref().map_or((1.0, 1.0), |f| (f.w as f32 / e, f.h as f32 / e)); let t = u.tinta_foto(b, r(-dx, -dy, lw, lh), 1.0); u.ret_com(pil, z, t.as_ref()); u.ret(pil, z, vidro); } else { u.ret(pil, z, Cor(vidro.0, if c1.is_some() || solido() { opa } else { 0.88 })); }
         if let Some(c2) = c2 { let g = u.tinta((pil.x, 0.0), (pil.x + pil.w, 0.0), &[(0.0, Cor(c2, 0.0)), (1.0, Cor(c2, opa))], 1.0); u.ret_com(pil, z, g.as_ref()); }
         let l = u.tinta((0.0, pil.y), (0.0, pil.y + pil.h), &[(0.0, Cor(0xffffff, if claro() { 0.43 } else { 0.27 })), (1.0, Cor(0xffffff, if claro() { 0.2 } else { 0.086 }))], 1.0);
         if let Some(cb) = cb { for k in 1..5 { u.borda(pil.dentro(-(k as f32)), z + k as f32, Cor(cb, 0.16 / k as f32), 1.0); } u.borda(pil, z, Cor(cb, 0.95), 1.4); } else { u.borda_com(pil, z, l.as_ref(), 1.0); }
@@ -306,12 +306,45 @@ fn fixar(c: &mut Casca, id: u32) {
     c.gravar(&[("dock_fora", json!(fora)), ("dock_fixos", json!(fixos))]);
     c.dock.recarregar(&c.cfg);
 }
+/// Arquivo parado em cima de um programa aberto: a janela dele vem para a frente, como na barra do Windows.
+fn pairando(c: &mut Casca) {
+    let Some((id, t)) = c.dock.para else { return };
+    if t.elapsed().as_millis() < 420 { return c.em_breve(60); }
+    let Some(i) = c.dock.l.iter_mut().find(|i| i.id == id) else { c.dock.para = None; return };
+    i.hs.retain(|h| win::existe(HWND(*h as *mut _)));
+    let hs = i.hs.clone();
+    // com varias janelas, continuar parado passa para a proxima
+    c.dock.para = (hs.len() > 1).then(|| (id, Instant::now() + Duration::from_millis(700)));
+    if let Some(h) = win::proxima(&hs[..]) { win::trazer(h); if win::frente() != h { win::focar(h); } }
+}
+/// Soltou: abre com o programa ou manda para a lixeira.
+fn receber(c: &mut Casca, k: usize, l: Vec<String>) {
+    if l.is_empty() { return; }
+    let i = &c.dock.l[k];
+    match i.t {
+        T::App => { let a = if i.lnk.is_empty() { i.exe.clone() } else { i.lnk.clone() }; let arg = l.iter().map(|x| format!("\"{x}\"")).collect::<Vec<_>>().join(" "); if i.hs.is_empty() { let i = &mut c.dock.l[k]; i.pulo = 1.0; i.espera = Some(Instant::now() + Duration::from_secs(9)); } std::thread::spawn(move || { unsafe { let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED); } acoes::abrir(&a, &arg); }); }
+        T::Lixeira => { let n = l.len(); let ok = l.iter().filter(|x| acoes::para_lixeira(std::path::Path::new(x))).count(); c.dizer(&if ok == n { if n == 1 { "Foi para a Lixeira".into() } else { format!("{n} arquivos na Lixeira") } } else { "O Windows não deixou apagar tudo".to_string() }); }
+        _ => {}
+    }
+}
 pub fn entrada(c: &mut Casca, e: Ent, p: (f32, f32)) {
+    if let Ent::Baixa(Bt::E) = e { c.dock.ia_fechar = crate::programas::aberto(c); }
     let m = med(&c.cfg);
     let d = &mut c.dock;
     let p = if p.0 < 0.0 { p } else { d.deitado(p) };
     let k = if d.alto(&m, p.1) { d.sob(&m, p.0) } else { None };
     match e {
+        Ent::Arrasta => {
+            d.mx = d.alto(&m, p.1).then_some(p.0);
+            let i = k.map(|k| &d.l[k]);
+            let nosso = |i: &Item| { let b = win::base(&i.exe); b == "explorer" || b.starts_with("gustavocustomizer") };
+            crate::arrasta::ACEITA.store(match i { Some(i) if i.t == T::App && !nosso(i) => 1, Some(i) if i.t == T::Lixeira => 2, _ => 0 }, std::sync::atomic::Ordering::Relaxed);
+            let q = i.filter(|i| i.t == T::App && !i.hs.is_empty()).map(|i| i.id);
+            if d.para.map(|x| x.0) != q { if q.is_none() || d.trouxe != q { d.para = q.map(|q| (q, Instant::now())); } if d.trouxe != q { d.trouxe = None; } }
+            if d.para.is_some_and(|x| x.1.elapsed().as_millis() >= 420) { d.trouxe = q; }
+            return pairando(c);
+        }
+        Ent::Solta(l) => { d.para = None; d.trouxe = None; d.mx = None; if let Some(k) = k { receber(c, k, l); } return; }
         Ent::Baixa(Bt::E) => { d.px = p.0; d.ap = k.map(|k| d.l[k].id); if let Some(k) = k { d.l[k].tq.apertar(); } }
         Ent::Move => {
             if let Some(a) = d.ap { if d.arr.is_none() && (p.0 - d.px).abs() > 10.0 && d.l.iter().any(|i| i.id == a && i.pino()) { d.arr = Some(a); } }
@@ -328,7 +361,7 @@ pub fn entrada(c: &mut Casca, e: Ent, p: (f32, f32)) {
             }
             d.mx = d.alto(&m, p.1).then_some(p.0);
         }
-        Ent::Sai => { d.mx = None; if d.arr.is_none() { soltar(d); } }
+        Ent::Sai => { d.mx = None; d.para = None; d.trouxe = None; if d.arr.is_none() { soltar(d); } }
         Ent::Sobe(b) => {
             if b == Bt::E { soltar(d); }
             if let Some(a) = d.arr.take() { if let Some(i) = d.l.iter_mut().find(|i| i.id == a) { i.dx.alvo = 0.0; } let o: Vec<String> = d.l.iter().filter(|i| i.pino()).map(|i| i.ch()).collect(); c.gravar(&[("dock_ordem", json!(o))]); return; }
@@ -338,7 +371,7 @@ pub fn entrada(c: &mut Casca, e: Ent, p: (f32, f32)) {
             let Some(k) = k else { if b == Bt::D { c.menu_principal(cur.0, y, cima, "dock"); } return };
             let i = &mut c.dock.l[k];
             match b {
-                Bt::E => { i.hs.retain(|h| win::existe(HWND(*h as *mut _))); if i.t == T::App && !i.hs.is_empty() { let h = i.hs.clone(); jan::alternar(&h); } else { abrir(c, k); } }
+                Bt::E => { i.hs.retain(|h| win::existe(HWND(*h as *mut _))); if i.t == T::App && !i.hs.is_empty() { let h = i.hs.clone(); jan::alternar(&h); } else if i.t == T::Buscar && c.dock.ia_fechar { crate::programas::fechar(c); } else { abrir(c, k); } }
                 Bt::M => if i.t == T::App { abrir(c, k) },
                 Bt::D => {
                     if i.t != T::App { return c.menu_principal(cur.0, y, cima, "dock"); }

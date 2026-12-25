@@ -57,9 +57,9 @@ pub const TECLAS: &[Tecla] = &[
     ("abre:programas", "Programas", "A tela com todos os programas", 0, 0), ("abre:central", "Central de controle", "", 0, 0), ("abre:som", "Painel de som", "", 0, 0), ("abre:apps_fundo", "Apps em segundo plano", "A setinha da barra", 0, 0), ("abre:avisos", "Central de avisos do Windows", "", 0, 0),
     ("pg:geral", "Configurações do app", "Página Geral", 0, 0), ("pg:aparencia", "Aparência", "", 0, 0), ("pg:estilo", "Estilo", "Cores e formas de tudo", 0, 0), ("pg:animacoes", "Animações", "", 0, 0), ("pg:plugins", "Plugins", "", 0, 0), ("pg:visuais", "Visuais", "", 0, 0), ("pg:papel", "Biblioteca de papéis", "", 0, 0), ("pg:descobrir", "Descobrir papéis", "", 0, 0), ("pg:letras", "Letras", "", 0, 0), ("pg:galeria", "Galeria de clipes", "", 0, 0), ("pg:loja", "Loja", "", 0, 0), ("pg:atalhos", "Esta tela de atalhos", "", 0, 0), ("pg:otimizar", "Otimizar", "", 0, 0), ("abre:energia", "Menu de energia", "Reiniciar e desligar", 0, 0),
     // personalizar (54 a 63)
-    ("faz:prog_forma", "Trocar o formato dos Programas", "Passa pelos seis formatos", 0, 0), ("faz:dock_lado", "Trocar o lado do dock", "Embaixo, esquerda, direita", 0, 0), ("faz:visual_prox", "Próximo visual", "", 0, 0), ("faz:acento_prox", "Próxima cor de destaque", "", 0, 0), ("faz:icones_prox", "Próximo estilo de ícones", "", 0, 0), ("faz:anim_prox", "Próxima animação de minimizar", "", 0, 0), ("faz:vidro_geral", "Vidro fosco", "Liga ou desliga", 0, 0), ("faz:alttab", "Alt+Tab novo", "Liga ou desliga", 0, 0), ("faz:dock_nomes", "Nomes no dock", "Mostra ou esconde", 0, 0), ("faz:reiniciar", "Reiniciar a barra", "Se algo travar", 0, 0),
+    ("faz:prog_forma", "Trocar o formato dos Programas", "Passa pelos seis formatos", 0, 0), ("faz:dock_lado", "Trocar o lado do dock", "Embaixo, esquerda, direita", 0, 0), ("faz:visual_prox", "Próximo visual", "", 0, 0), ("faz:acento_prox", "Próxima cor de destaque", "", 0, 0), ("faz:icones_prox", "Próximo estilo de ícones", "", 0, 0), ("faz:anim_prox", "Próxima animação de minimizar", "", 0, 0), ("faz:solido", "Tirar a transparência", "De tudo. Aperte de novo para voltar", 0, 0), ("faz:vidro_geral", "Vidro fosco", "Liga ou desliga", 0, 0), ("faz:alttab", "Alt+Tab novo", "Liga ou desliga", 0, 0), ("faz:dock_nomes", "Nomes no dock", "Mostra ou esconde", 0, 0), ("faz:reiniciar", "Reiniciar a barra", "Se algo travar", 0, 0),
     // musica e som (64 a 72)
-    ("faz:letra", "Letra da música", "Mostra ou esconde", 0, 0), ("faz:letra_mais", "Adiantar a letra", "0,25 s por aperto, só nesta música", 0, 0), ("faz:letra_menos", "Atrasar a letra", "0,25 s por aperto, só nesta música", 0, 0), ("faz:letra_procurar", "Procurar a letra de novo", "", 0, 0), ("faz:clipes", "Videoclipe da música", "Liga ou desliga", 0, 0), ("faz:vol_mais", "Aumentar o volume", "", 0, 0), ("faz:vol_menos", "Diminuir o volume", "", 0, 0), ("faz:mudo", "Som do PC mudo", "", 0, 0), ("faz:perturbe", "Não perturbe", "", 0, 0),
+    ("faz:letra", "Letra da música", "Mostra ou esconde", 0, 0), ("faz:letra_mais", "Adiantar a letra", "0,25 s por aperto, só nesta música", 0, 0), ("faz:letra_menos", "Atrasar a letra", "0,25 s por aperto, só nesta música", 0, 0), ("faz:letra_procurar", "Procurar a letra de novo", "", 0, 0), ("faz:clipes", "Videoclipe da música", "Liga ou desliga", 0, 0), ("faz:vol_mais", "Aumentar o volume", "", 0, 0), ("faz:vol_menos", "Diminuir o volume", "", 0, 0), ("faz:mudo", "Som do PC mudo", "", 0, 0), ("faz:musica_mais", "Aumentar só a música", "", 0, 0), ("faz:musica_menos", "Diminuir só a música", "", 0, 0), ("faz:eq", "Próximo estilo do equalizador", "Normal, Grave, Voz, Agudo, Festa, Noite", 0, 0), ("faz:boost", "Boost da música", "Passa de 100%: +50, +100 e +200%", 0, 0), ("faz:perturbe", "Não perturbe", "", 0, 0),
     ("faz:painel", "Painel de captura", "Replay, gravação, clipe e print por cima do jogo", 3, 0x5a),
     // tela e janela (74 a 81)
     ("faz:brilho_mais", "Aumentar o brilho", "", 0, 0), ("faz:brilho_menos", "Diminuir o brilho", "", 0, 0), ("faz:bt", "Bluetooth", "Liga ou desliga", 0, 0), ("faz:aviao", "Modo avião", "Liga ou desliga", 0, 0), ("faz:fechar_janela", "Fechar a janela", "A que está na frente", 0, 0), ("faz:minimizar_janela", "Minimizar a janela", "Com a animação escolhida", 0, 0), ("faz:maximizar_janela", "Maximizar ou restaurar", "", 0, 0), ("faz:mostrar_mesa", "Mostrar a área de trabalho", "", 0, 0),
@@ -92,7 +92,8 @@ fn janela() -> Option<HWND> { unsafe { FindWindowW(w!("VisualCleanFundo"), None)
 pub fn soltar() { if let Some(h) = janela() { unsafe { let _ = PostMessageW(Some(h), SOLTAR, WPARAM(0), LPARAM(0)); } } }
 pub fn reler() { if let Some(h) = janela() { unsafe { let _ = PostMessageW(Some(h), RELER, WPARAM(0), LPARAM(0)); } } }
 /// `GustavoCustomizer.exe --acao prox`: o mesmo que apertar o atalho.
-pub fn pedir(a: &str) { let Some(i) = TECLAS.iter().position(|t| t.0 == a) else { return }; if janela().is_none() { ligar(); for _ in 0..30 { std::thread::sleep(std::time::Duration::from_millis(100)); if janela().is_some() { break; } } } if let Some(h) = janela() { unsafe { let _ = PostMessageW(Some(h), WM_HOTKEY, WPARAM(i + 1), LPARAM(0)); } } }
+pub fn pedir(a: &str) { let Some(i) = TECLAS.iter().position(|t| t.0 == a) else { return }; if janela().is_none() { ligar(); for _ in 0..30 { std::thread::sleep(std::time::Duration::from_millis(100)); if janela().is_some() { break; } } } if let Some(h) = janela() { unsafe { let mut p = 0; GetWindowThreadProcessId(h, Some(&mut p)); let _ = AllowSetForegroundWindow(p); let _ = PostMessageW(Some(h), WM_HOTKEY, WPARAM(i + 1), LPARAM(0)); } } }
+pub fn aberto() -> bool { janela().is_some() }
 pub fn ligar() { if janela().is_none() { if let Ok(e) = std::env::current_exe() { let _ = std::process::Command::new(e).arg("--fundo").spawn(); } } }
 
 fn registrar(h: HWND, c: &Value) {
@@ -169,6 +170,7 @@ pub fn abrir() {
         let h = CreateWindowExW(WS_EX_TOOLWINDOW, w!("VisualCleanFundo"), w!(""), WS_POPUP, 0, 0, 0, 0, None, None, Some(inst.into()), None).unwrap();
         inicio(&c);
         registrar(h, &c);
+        if troca { crate::espera::dispensar(); } // a copia de antes e da versao antiga
         regras::ouvir_tela(h);
         let feito = c["discord_visto"] == true;
         S = Some(Est { c, hora: regras::hora(), v: Vigia::novo(), ac: Ac::Nada, novo: (Ac::Nada, 0), troca: Instant::now(), volta: 0, exe: hora_exe(), discord: feito });
@@ -197,14 +199,20 @@ fn apertou(i: usize) {
     }
 }
 /// Pede algo para a barra, que e outro processo. Varios pedidos seguidos entram em fila.
-pub fn a_barra(p: &str) { use std::io::Write; if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(crate::ajustes::dados().join("pedido.txt")) { let _ = writeln!(f, "{p}"); } }
+pub fn a_barra(p: &str) { use std::io::Write; if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(crate::ajustes::dados().join("pedido.txt")) { let _ = writeln!(f, "{p}"); } unsafe { if let Ok(h) = FindWindowW(w!("VisualCleanCasca"), w!("Barra")) { if !h.is_invalid() { let mut p = 0; GetWindowThreadProcessId(h, Some(&mut p)); let _ = AllowSetForegroundWindow(p); let _ = PostMessageW(Some(h), crate::casca::PEDIDO, WPARAM(0), LPARAM(0)); } } } }
 /// Outro processo deste mesmo programa, podendo vir para a frente.
-pub fn eu(a: &[&str]) { if let Ok(e) = std::env::current_exe() { if let Ok(p) = std::process::Command::new(e).args(a).spawn() { unsafe { let _ = AllowSetForegroundWindow(p.id()); } } } }
+pub fn eu(a: &[&str]) {
+    // o que ja esta aberto resolve na hora, sem abrir outro processo so para dar o recado
+    if a.len() == 2 && a[0] == "--acao" && janela().is_some() { return pedir(a[1]); }
+    if a == ["--painel"] { unsafe { if let Ok(h) = FindWindowW(w!("VisualCleanCasca"), w!("PainelCaptura")) { if !h.is_invalid() { let _ = PostMessageW(Some(h), WM_CLOSE, WPARAM(0), LPARAM(0)); return; } } } }
+    if crate::espera::entregar(a) { return; }
+    if let Ok(e) = std::env::current_exe() { if let Ok(p) = std::process::Command::new(e).args(a).env("GC_T0", crate::espera::agora()).spawn() { unsafe { let _ = AllowSetForegroundWindow(p.id()); } } } }
 impl Est {
     fn tique(&mut self, h: HWND) {
         self.volta += 1;
         let q = regras::hora();
         if q != self.hora { self.hora = q; self.c = regras::ler(); inicio(&self.c); registrar(h, &self.c); }
+        if self.volta % 10 == 4 { crate::espera::repor(); }
         if self.volta % 10 == 0 {
             if self.exe.is_some() && hora_exe().is_some_and(|x| Some(x) != self.exe) { // chegou versao nova
                 if let Ok(e) = std::env::current_exe() { let _ = std::process::Command::new(e).args(["--fundo", "--troca"]).spawn(); }
@@ -222,7 +230,7 @@ impl Est {
                 papel::anotar(&format!("acervo: {} cenas, {} videos, {} paginas; cenas que nao abrem: {} {:?}", n(papel::Tipo::Cena), n(papel::Tipo::Video), n(papel::Tipo::Pagina), f.len(), f));
                 let _ = std::fs::write(m, env!("CARGO_PKG_VERSION"));
             }); }
-            if self.volta == 60 && crate::clipador::falta_prova() { eu(&["--clipes", "prova"]); }
+            if self.volta % 60 == 0 && !crate::win::tela_cheia() && crate::clipador::falta_prova() { eu(&["--clipes", "prova"]); }
         }
         if !self.discord && self.volta % 20 == 4 && crate::sons::discord_aberto() { self.discord = true; regras::por("discord_visto", json!(true)); std::thread::spawn(|| { crate::sons::arrumar(); }); }
         let e = papel::estado();

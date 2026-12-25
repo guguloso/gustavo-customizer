@@ -7,9 +7,9 @@ use windows::Win32::Graphics::Direct2D::ID2D1Bitmap;
 
 struct Prog { nome: String, busca: String, lnk: PathBuf, png: Option<PathBuf>, pedido: bool, m: Fis, tq: Toque }
 /// `fd` e o fundo da tela cheia: pintado uma vez so. `f` e so o pedaco com os itens, para cada quadro custar pouco. `lug` e onde `f` fica dentro da tela.
-pub struct Programas { pub fd: Folha, pub f: Folha, lug: R, tela: (f32, f32), quente: u8, rol_visto: f32, andou: bool, l: Vec<Prog>, lido: Option<Instant>, busca: String, vis: Vec<usize>, fundo: Option<Foto>, bf: Option<ID2D1Bitmap>, op: Fis, rol: Fis, max: f32, ap: Option<usize>, sel: usize, foco: Option<Instant>, abriu: Instant, mexeu: bool, cartao: Option<Cartao>, engole: bool }
+pub struct Programas { pub fd: Folha, pub f: Folha, lug: R, tela: (f32, f32), quente: u8, rol_visto: f32, andou: bool, l: Vec<Prog>, lido: Option<Instant>, busca: String, vis: Vec<usize>, fundo: Option<Foto>, bf: Option<ID2D1Bitmap>, op: Fis, rol: Fis, max: f32, ap: Option<usize>, sel: usize, perdeu: Option<Instant>, insiste: u8, foco: Option<Instant>, abriu: Instant, mexeu: bool, cartao: Option<Cartao>, engole: bool }
 impl Programas {
-    pub fn novo() -> Programas { Programas { fd: Folha::nova("FundoProgramas", false), f: Folha::nova("Programas", true), lug: r(0.0, 0.0, 1.0, 1.0), tela: (1.0, 1.0), quente: 0, rol_visto: 0.0, andou: false, l: vec![], lido: None, busca: String::new(), vis: vec![], fundo: None, bf: None, op: Fis::nova(0.0, 480.0, 42.0), rol: Fis::nova(0.0, 260.0, 32.0), max: 0.0, ap: None, sel: 0, foco: None, abriu: Instant::now(), mexeu: true, cartao: None, engole: false } }
+    pub fn novo() -> Programas { Programas { fd: Folha::nova("FundoProgramas", false), f: Folha::nova("Programas", true), lug: r(0.0, 0.0, 1.0, 1.0), tela: (1.0, 1.0), quente: 0, rol_visto: 0.0, andou: false, l: vec![], lido: None, busca: String::new(), vis: vec![], perdeu: None, insiste: 0, fundo: None, bf: None, op: Fis::nova(0.0, 820.0, 56.0), rol: Fis::nova(0.0, 260.0, 32.0), max: 0.0, ap: None, sel: 0, foco: None, abriu: Instant::now(), mexeu: true, cartao: None, engole: false } }
     /// A pasta do menu Iniciar e lida numa linha separada: num disco ocupado isso segurava a barra inteira.
     fn listar(&mut self) {
         static ACHOU: std::sync::Mutex<Option<Vec<appinfo::Achado>>> = std::sync::Mutex::new(None);
@@ -184,12 +184,16 @@ fn colher(c: &mut Casca) -> bool {
 pub fn chegou(c: &mut Casca, ks: &[usize]) -> bool { let n = c.progs.l.len(); c.progs.listar(); for k in ks { if c.progs.l.get(*k).is_some_and(|p| p.png.is_none()) { carregar(c, *k); } } colher(c) | (n != c.progs.l.len()) }
 /// Carrega um icone por vez antes da primeira abertura.
 pub fn preparar(c: &mut Casca) { if c.progs.f.vis || c.bus.f.vis { return; } c.progs.listar(); colher(c); if let Some(k) = c.progs.l.iter().position(|p| p.png.is_none() && !p.pedido) { carregar(c, k); } else { for k in 0..c.progs.l.len() { if let Some(p) = &c.progs.l[k].png { if c.ui.adiantar(&p.to_string_lossy()) { break; } } } } }
+/// Aberto agora, ou fechado neste instante pelo proprio clique no botao (ele tira o foco daqui antes de avisar).
+pub fn aberto(c: &Casca) -> bool { let ja = |t: Option<Instant>| t.is_some_and(|t| t.elapsed().as_millis() < 350); c.progs.f.vis && c.progs.op.alvo > 0.5 || ja(c.progs.perdeu) || c.cfg.s("prog_forma", "tela") == "lista" && (crate::busca::aberta(c) || ja(crate::busca::perdeu(c))) }
+pub fn fechar(c: &mut Casca) { c.progs.op.alvo = 0.0; c.progs.f.suja = true; c.bus.fechar(); }
 pub fn alternar(c: &mut Casca) {
+    if c.progs.perdeu.take().is_some_and(|t| t.elapsed().as_millis() < 350) { return; }
     if c.cfg.s("prog_forma", "tela") == "lista" { return crate::busca::alternar(c); }
     if c.progs.f.vis && c.progs.op.alvo > 0.5 { c.progs.op.alvo = 0.0; c.progs.f.suja = true; return; }
     if c.bus.f.vis { c.bus.sumir(); }
     let t = win::principal();
-    let vidro = c.cfg.b("vidro", true);
+    let vidro = c.cfg.b("vidro", true) && !solido();
     let p = &mut c.progs;
     let e = p.f.esc();
     p.procurar();
@@ -204,12 +208,12 @@ pub fn alternar(c: &mut Casca) {
     p.cartao = None;
     p.busca.clear(); p.rol.para(0.0); p.filtrar();
     p.por_lugar();
-    p.op.para(0.0); p.op.alvo = 1.0; p.f.op = 0.0; p.abriu = Instant::now(); p.mexeu = true;
+    p.op.para(0.0); p.op.alvo = 1.0; p.f.op = 0.0; p.abriu = Instant::now(); p.insiste = 6; p.mexeu = true;
     if g.cheia() {
         p.fd.por(t.left, t.top, t.right - t.left, t.bottom - t.top);
         p.fd.op = 0.0;
         let cor = crate::visual::hex(&c.cfg.s("prog_cor", "")).or(estilo().painel).unwrap_or(0x0e0e12);
-        let vd = c.cfg.g("prog_opac").and_then(|v| v.as_f64()).map(|v| v as f32);
+        let vd = if solido() { Some(1.0) } else { c.cfg.g("prog_opac").and_then(|v| v.as_f64()).map(|v| v as f32) };
         let foto = p.fundo.take();
         p.fd.mostrar(true);
         p.fd.pintar(&mut c.ui, 0.016, |u, w, h| {
@@ -331,7 +335,10 @@ pub fn outra_forma(c: &mut Casca) { let at = c.cfg.s("prog_forma", "tela"); let 
 pub fn quadro(c: &mut Casca) -> bool {
     if !c.progs.f.vis { return false; }
     // outro programa veio para a frente e ninguem avisou: sai do caminho
-    if c.progs.op.alvo > 0.5 && c.progs.abriu.elapsed().as_millis() > 1200 && c.menu.is_none() { let f = win::frente(); if win::tampa(f) { c.progs.op.alvo = 0.0; c.progs.f.suja = true; } }
+    if c.progs.op.alvo > 0.5 && c.progs.abriu.elapsed().as_millis() > 250 && c.menu.is_none() { let f = win::frente(); if win::tampa(f) {
+        // o Windows as vezes nega o teclado na primeira: insiste, em vez de sumir sozinha
+        if c.progs.insiste > 0 { c.progs.insiste -= 1; win::focar(c.progs.f.h); } else { c.progs.op.alvo = 0.0; c.progs.f.suja = true; c.progs.perdeu = Some(Instant::now()); }
+    } else { c.progs.insiste = 0; } }
     if c.progs.op.alvo < 0.5 { c.progs.f.suja = true; } // fechando: anda ate sumir, aconteca o que acontecer
     c.progs.listar();
     let falta = if c.progs.op.v < 0.9 || c.progs.op.alvo < 0.5 { None } else { let g = forma_em(c); let p = &c.progs; p.vis.iter().enumerate().find(|(k, i)| { let q = g.cel(*k, p.rol.alvo); p.l[**i].png.is_none() && !p.l[**i].pedido && q.y < g.q.y + g.q.h && q.y + q.h > g.q.y && q.x < g.q.x + g.q.w && q.x + q.w > g.q.x }).map(|x| *x.1) };
@@ -382,7 +389,7 @@ pub fn quadro(c: &mut Casca) -> bool {
     let p2 = &*p;
     let es = estilo();
     let cor = crate::visual::hex(&c.cfg.s("prog_cor", "")).or(es.painel);
-    let vd = c.cfg.g("prog_opac").and_then(|v| v.as_f64()).map(|v| v as f32);
+    let vd = if solido() { Some(1.0) } else { c.cfg.g("prog_opac").and_then(|v| v.as_f64()).map(|v| v as f32) };
     let ac = acento();
     let tx = crate::visual::hex(&c.cfg.s("prog_texto", "")).unwrap_or(0xffffff);
     let (nomes, canto) = (c.cfg.b("prog_nomes", true), c.cfg.n("prog_canto", 100) as f32 / 100.0 * es.canto);
@@ -485,7 +492,7 @@ pub fn entrada(c: &mut Casca, e: Ent, p: (f32, f32)) {
         Ent::Letra(x) => { if x == '\u{8}' { g.busca.pop(); } else if x == '\u{16}' { if let Some(t) = crate::paginas::colado() { g.busca.push_str(t.lines().next().unwrap_or("")); } } else if !x.is_control() { g.busca.push(x); } else { return; } g.filtrar(); }
         Ent::Tecla(t) => { let n = f.n; let q = g.vis.len(); match t { 0x1b => g.op.alvo = 0.0, 0x0d => { let s = g.sel; lancar(c, s) } 0x25 => g.sel = g.sel.saturating_sub(1), 0x27 => g.sel = (g.sel + 1).min(q.saturating_sub(1)), 0x26 => g.sel = g.sel.saturating_sub(n), 0x28 => g.sel = (g.sel + n).min(q.saturating_sub(1)), _ => {} }
             if matches!(t, 0x25..=0x28) { let g = &mut c.progs; let k = g.sel; if f.pag > 0 { g.rol.alvo = (k / f.pag) as f32 * f.passo; } else { let y = (k / f.n) as f32 * f.ch; g.rol.alvo = g.rol.alvo.clamp((y + f.ch + 12.0 - f.area.h).max(0.0), y.max(0.0)); } g.f.suja = true; } }
-        Ent::Perdeu if g.foco.is_some_and(|t| t.elapsed().as_millis() > 400) => g.op.alvo = 0.0,
+        Ent::Perdeu if g.foco.is_some_and(|t| t.elapsed().as_millis() > 400) => { if g.op.alvo > 0.5 { g.perdeu = Some(Instant::now()); } g.op.alvo = 0.0; }
         _ => {}
     }
 }

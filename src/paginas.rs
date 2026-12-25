@@ -31,7 +31,7 @@ const MENU: &[(&str, &[(Pg, char, &str)])] = &[
 const BUSCA: &[(Pg, usize, &str, &str)] = &[
     (Aparencia, 0, "Tema e cor de destaque", "acento cores claro escuro modo"), (Aparencia, 0, "Vidro e transparência", "blur fosco intensidade"),
     (Visuais, 0, "Visuais por script", "tema script dock barra personalizar custom neon onda codigo javascript"), (Visuais, 1, "Visuais da comunidade", "hub compartilhar baixar tema pessoas"), (Loja, 0, "Loja de apps em Rust", "playstore instalar programa app zed alacritty rustdesk"), (Descobrir, 0, "Descobrir papéis de parede", "hub baixar wallhaven steam oficina motion nasa pexels animado foto site"), (Papel, 0, "Papéis de parede", "wallpaper engine wallhaven video link"), (Papel, 1, "Pausar papel em tela cheia", "jogo maximizada bateria desempenho regras"), (Papel, 1, "Volume e velocidade do papel", "som"), (Papel, 1, "Trocar papel sozinho", "playlist lista sorteio"), (Papel, 4, "Papel de parede de cada música", "musica spotify youtube videoclipe clipe 13 balas nebrugg artista"),
-    (Icones, 0, "Trocar ícone de um programa", "ios app padrao imagem"), (Icones, 0, "Ícones na área de trabalho", "ios desktop"), (Dock, 0, "Tamanho e zoom do dock", "espaço cantos distancia"), (Barra, 0, "O que aparece na barra", "relogio data segundos cpu rede busca som"), (Ilha, 0, "Letra da música e avisos", "lyrics notificação clima"), (Animacoes, 0, "Animação das janelas", "genio minimizar abrir fechar elastico onda"), (Animacoes, 3, "Criar a minha animação", "curva propria editor tempo"), (Animacoes, 4, "Velocidade das animações", "ritmo mola lento rapido"), (Janelas, 0, "Janelas transparentes e Alt+Tab", "vidro"),
+    (Icones, 0, "Trocar ícone de um programa", "ios app padrao imagem"), (Icones, 0, "Ícones na área de trabalho", "ios desktop"), (Dock, 0, "Tamanho e zoom do dock", "espaço cantos distancia"), (Barra, 0, "O que aparece na barra", "relogio data segundos cpu rede busca som"), (Ilha, 0, "Letra da música e avisos", "lyrics notificação clima"), (Animacoes, 0, "Animação das janelas", "genio minimizar abrir fechar elastico onda"), (Animacoes, 3, "Criar a minha animação", "curva propria editor tempo"), (Animacoes, 4, "Velocidade das animações", "ritmo mola lento rapido"), (Janelas, 0, "Janelas transparentes e Alt+Tab", "vidro"), (Janelas, 0, "Tirar a transparência", "solido opaco explorador janela vidro"),
     (Estilo, 0, "Tema que segue a música ou o papel", "cor capa acento automatico"), (Estilo, 0, "Fonte e tamanho das letras", "tipografia"), (Estilo, 1, "Cor e lugar do dock", "lateral esquerda direita borda opacidade"), (Estilo, 2, "Cor, altura e ordem da barra", "flutuante itens posicao"), (Estilo, 3, "Cor e largura da ilha", "notch borda"), (Estilo, 4, "Cor dos menus e painéis", "central cantos"), (Programas, 0, "Formato da tela de programas", "launchpad lateral lista menu iniciar icones colunas"), (Letras, 0, "Letras das músicas", "lyrics lrc fontes tempo adiantar"), (Plugins, 0, "Plugins e widgets", "seelen rainmeter relogio calendario script area de trabalho"), (Plugins, 1, "Plugins da comunidade", "compartilhar baixar"),
     (Captura, 0, "Print da tela", "screenshot captura pasta foto recorte jpg png"), (Captura, 1, "Gravar a tela", "gravador gravacao video som audio microfone fps mp4 qualidade"), (Clipes, 0, "Meus clipes", "medal clipar video jogo cortar editar discord"), (Clipes, 1, "Clipar os últimos segundos", "medal obs replay gravar jogo qualidade 60 fps bitrate microfone"), (Captura, 0, "Conta-gotas", "cor hex rgb"), (Terminal, 0, "Tema do terminal", "cores fonte cursor"), (Terminal, 1, "Comandos prontos", "kit dns ip sfc ping"), (Terminal, 2, "Prompt e comandos curtos", "powershell perfil git"),
     (Atalhos, 0, "Teclas de atalho", "bind keybind hotkey teclado"), (Atalhos, 0, "Criar atalho para programa ou site", "bind abrir"),
@@ -43,7 +43,7 @@ struct Modal { titulo: String, texto: String, itens: Vec<String>, botao: String,
 
 pub struct App {
     pub cor: Correio, pg: Pg, rol: HashMap<Pg, (f32, f32)>, pub outra: bool, exe: Option<std::time::SystemTime>, nova: Option<crate::atualiza::Nova>, pc: Option<Pc>, cfg: barra::Cfg, ligada: bool, admin: bool,
-    modal: Option<Modal>, aviso: Option<(String, bool, Instant)>, estado: HashMap<&'static str, bool>, reiniciar: bool,
+    modal: Option<Modal>, cores: Option<Cores>, feita: Option<(u64, u32)>, aviso: Option<(String, bool, Instant)>, estado: HashMap<&'static str, bool>, reiniciar: bool,
     uso: energia::Uso, mem: memoria::Mem, maiores: Vec<(String, u64, u32)>, planos: Vec<energia::Plano>, ops: HashMap<&'static str, Option<u32>>,
     placas: Vec<msi::Disp>, apps: Option<Result<Vec<apps::App>, String>>, marcados: HashSet<String>, junto: Vec<apps::Inicio>,
     temp: Option<(u64, u32)>, ocupado: Option<String>, papel: String, volta: u32,
@@ -67,14 +67,14 @@ impl App {
     pub fn ir_opcoes(&mut self) { self.usando = papel::atual(); self.pg = Papel; self.aba = 3; self.outra = true; }
     fn pg_de(p: Option<&str>) -> Pg { match p { Some("papel" | "opcoes" | "musicas") => Papel, Some("descobrir") => Descobrir, Some("icones") => Icones, Some("aparencia") => Aparencia, Some("captura") => Captura, Some("galeria" | "galeria_ajustes") => Clipes, Some("visuais") => Visuais, Some("loja") => Loja, Some("terminal") => Terminal, Some("atalhos") => Atalhos, Some("dock") => Dock, Some("barra") => Barra, Some("ilha") => Ilha, Some("janelas") => Janelas, Some("otimizar") => Otimizar, Some("processador") => Energia, Some("memoria") => Memoria, Some("placas") => Placas, Some("privacidade") => Privacidade, Some("debloat") => Debloat, Some("inicializacao") => Junto, Some("geral") => Geral, Some("estilo") => Estilo, Some("animacoes") => Animacoes, Some("programas") => Programas, Some("letras") => Letras, Some("plugins") => Plugins, _ => Inicio } }
     /// Outra janela pediu uma pagina e esta ja estava aberta.
-    pub fn ir(&mut self, p: &str) { self.modal = None; if p == "opcoes" { return self.ir_opcoes(); } let g = Self::pg_de(Some(p)); self.entrar(g); if p == "musicas" { self.aba = 4; } if p == "galeria_ajustes" { self.aba = 1; } self.outra = true; }
+    pub fn ir(&mut self, p: &str) { self.modal = None; self.cores = None; if p == "opcoes" { return self.ir_opcoes(); } let g = Self::pg_de(Some(p)); self.entrar(g); if p == "musicas" { self.aba = 4; } if p == "galeria_ajustes" { self.aba = 1; } self.outra = true; }
     pub fn novo(cor: Correio, pg: Option<String>) -> App {
         let op = pg.as_deref().map(|p| p == "opcoes");
         let mu = pg.as_deref() == Some("musicas");
         let pg = Self::pg_de(pg.as_deref());
         let op = op == Some(true);
         let ga = std::env::args().any(|a| a == "--galeria_ajustes");
-        let mut a = App { cor, pg, rol: HashMap::new(), outra: false, exe: crate::fundo::hora_exe(), nova: None, pc: None, cfg: barra::Cfg::ler(), ligada: barra::rodando(), admin: memoria::admin(), modal: None, aviso: None, estado: HashMap::new(), reiniciar: false,
+        let mut a = App { cor, pg, rol: HashMap::new(), outra: false, exe: crate::fundo::hora_exe(), nova: None, pc: None, cfg: barra::Cfg::ler(), ligada: barra::rodando(), admin: memoria::admin(), modal: None, cores: None, feita: None, aviso: None, estado: HashMap::new(), reiniciar: false,
             uso: Default::default(), mem: memoria::ler(), maiores: vec![], planos: vec![], ops: HashMap::new(), placas: vec![], apps: None, marcados: HashSet::new(), junto: vec![], temp: None, ocupado: None,
             papel: reg::sz(reg::Raiz::U, r"Control Panel\Desktop", "WallPaper").unwrap_or_default(), volta: 0, papeis: None, filtro: 0, usando: papel::atual(), refoto: false, aba: if op { 3 } else { 0 }, pcfg: regras::ler(), cap: None, ocupadas: vec![], rol_lado: 0.0, busca: String::new(), campos: HashMap::new(), dock_l: vec![], escolhido: None, cor_i: 0, fontes: vec![], wt: false, hub: Default::default(), opcoes: false, mus: Default::default(), clp: Default::default(), vis: Default::default(), est: Default::default(), digita: false,  tira: None };
         a.vestir();
@@ -119,7 +119,7 @@ impl App {
         for (n, o) in [("parque", Parque), ("min", Minimo), ("max", Maximo), ("turbo", Turbo), ("usb", Usb), ("pcie", Pcie)] { self.ops.insert(n, energia::ler(o)); }
     }
     /// O arquivo do programa mudou no disco e ninguem esta no meio de nada.
-    pub fn trocado(&self) -> bool { self.ocupado.is_none() && self.modal.is_none() && self.pg != Clipes && self.exe.is_some() && crate::fundo::hora_exe().is_some_and(|x| Some(x) != self.exe) }
+    pub fn trocado(&self) -> bool { self.ocupado.is_none() && self.modal.is_none() && self.cores.is_none() && self.pg != Clipes && self.exe.is_some() && crate::fundo::hora_exe().is_some_and(|x| Some(x) != self.exe) }
     pub fn nome_pg(&self) -> &'static str { match self.pg { Papel => "papel", Descobrir => "descobrir", Icones => "icones", Aparencia => "aparencia", Captura => "captura", Clipes => "galeria", Visuais => "visuais", Estilo => "estilo", Animacoes => "animacoes", Programas => "programas", Letras => "letras", Plugins => "plugins", Loja => "loja", Terminal => "terminal", Atalhos => "atalhos", Dock => "dock", Barra => "barra", Ilha => "ilha", Janelas => "janelas", Otimizar => "otimizar", Energia => "processador", Memoria => "memoria", Placas => "placas", Privacidade => "privacidade", Debloat => "debloat", Junto => "inicializacao", Geral => "geral", _ => "inicio" } }
     pub fn tique(&mut self) -> bool {
         self.volta += 1;
@@ -137,7 +137,7 @@ impl App {
     /// Devolve true quando a tecla foi usada aqui (escolhendo um atalho).
     pub fn tecla(&mut self, k: u16) -> bool {
         use windows::Win32::UI::Input::KeyboardAndMouse::GetKeyState;
-        let Some(c) = self.cap else { if k == 27 { self.modal = None; } return !self.digita && self.clp_tecla(k) };
+        let Some(c) = self.cap else { if self.cores.is_some() { if k == 27 { self.cores = None; self.outra = true; } else if k == 13 { self.usar_cor(); } return k == 27; } if k == 27 { self.modal = None; } return !self.digita && self.clp_tecla(k) };
         if matches!(k, 0x10..=0x12 | 0x5b | 0x5c | 0xa0..=0xa5) { return true; } // ainda segurando Ctrl, Alt...
         let ap = |v: i32| unsafe { GetKeyState(v) } < 0;
         let m = ap(0x12) as u32 | (ap(0x11) as u32) << 1 | (ap(0x10) as u32) << 2 | ((ap(0x5b) || ap(0x5c)) as u32) << 3;
@@ -234,7 +234,9 @@ impl App {
     pub fn desenhar(&mut self, u: &mut Ui, w: f32, h: f32, hw: HWND) {
         let (rato, cl) = (u.mouse, u.clique);
         self.digita = u.foco.is_some();
-        if self.modal.is_some() { u.mouse = (-1.0, -1.0); u.clique = false; }
+        let (roda, preso) = (u.roda, u.preso);
+        let caixa = self.modal.is_some() || self.cores.is_some();
+        if caixa { u.mouse = (-1.0, -1.0); u.clique = false; u.roda = 0.0; }
         const L: f32 = 244.0;
         let ac = acento();
         // um brilho leve da cor de destaque no alto
@@ -321,9 +323,9 @@ impl App {
         let en = u.mola(id("entra"), 1.0, 260.0, 26.0);
         u.recortar(area);
         let y0 = area.y + 6.0 - v + 14.0 * (1.0 - en);
-        let tinha = self.modal.is_some();
+        let tinha = self.modal.is_some() || self.cores.is_some();
         let fim = self.pagina(u, x, y0, larg);
-        if self.modal.is_some() != tinha { self.outra = true; } // a caixa abriu: desenha ja, sem esperar o mouse mexer
+        if (self.modal.is_some() || self.cores.is_some()) != tinha { self.outra = true; } // a caixa abriu: desenha ja, sem esperar o mouse mexer
         
         u.soltar();
         let alt = fim - y0 + 34.0;
@@ -331,6 +333,8 @@ impl App {
         self.rol.insert(self.pg, (alvo, alt));
         if max > 0.0 { let t = (area.h * area.h / alt).max(40.0); u.ret(r(w - 7.0, area.y + (area.h - t) * v / max, 3.0, t), 1.5, Cor(BR, 0.18)); }
 
+        if caixa { u.roda = roda; if u.preso.is_none() { u.preso = preso; } }
+        if self.cores.is_some() { u.mouse = rato; u.clique = cl; self.roda_de_cor(u, w, h); }
         if self.modal.is_some() { u.mouse = rato; u.clique = cl; self.janelinha(u, w, h); }
         if let Some(o) = self.ocupado.clone() { self.faixa(u, L, w, h, &o, None); }
         else if let Some((s, ok, t)) = self.aviso.clone() { if t.elapsed().as_secs_f32() > 4.5 { self.aviso = None; } else { self.faixa(u, L, w, h, &s, Some(ok)); } }
@@ -596,7 +600,7 @@ impl App {
         y = self.rotulo(u, x, y + 244.0, "Do seu jeito");
         y = self.segs(u, x, y, w, &[("modo", "Modo", "", &[("escuro", "Escuro"), ("claro", "Claro")])]);
         y = self.acentos(u, x, y, w);
-        y = self.chaves(u, x, y, w, &[("vidro", true, None, "Vidro fosco", "Desfoca o que está atrás da barra e do dock")]);
+        y = self.chaves(u, x, y, w, &[("solido", false, None, "Tirar a transparência de tudo", "Janelas, barra, dock, ilha, painéis e menu Iniciar"), ("vidro", true, None, "Vidro fosco", "Desfoca o que está atrás da barra e do dock")]);
         self.reguas(u, x, y, w, &[("forca", 45, "Intensidade do vidro", "Mais transparente ou mais sólido", 0.0, 100.0, "%")])
     }
     fn p_icones(&mut self, u: &mut Ui, x: f32, y: f32, w: f32) -> f32 {
@@ -737,6 +741,7 @@ impl App {
             y += 54.0;
             y = self.grupo_teclas(u, x, y, w, &["print", "print_tela", "print_janela", "cor"]);
             y = self.chavesp(u, x, y, w, &[("print_direto", false, "Copiar direto", "Sem a barra de lápis, seta e borrão"), ("print_salvar", true, "Salvar também quando copiar", ""), ("print_jpg", false, "Salvar em JPG", "Arquivo menor. Desligado, salva em PNG"), ("print_aviso", true, "Miniatura no canto", "Clique nela para abrir o arquivo"), ("cor_rgb", false, "Conta-gotas em RGB", "Desligado, copia no formato #RRGGBB")]);
+            y = self.chaves(u, x, y, w, &[("print_win", true, None, "Usar também no Win + Shift + S", "Abre este print no lugar do recorte do Windows")]);
             y = self.segsn(u, x, y, w, &[("print_espera", "Esperar antes do print", "Para abrir um menu antes", 0, &[(0, "Não"), (2, "2 s"), (5, "5 s")])]);
             self.pasta_linha(u, x, y, w, false)
         } else {
@@ -744,8 +749,12 @@ impl App {
             if u.botao(r(x + 140.0, y, 130.0, 36.0), "Gravar uma área", 0, true) { fundo::pedir("gravar_area"); }
             y += 54.0;
             y = self.grupo_teclas(u, x, y, w, &["gravar", "gravar_area"]);
-            y = self.segsn(u, x, y, w, &[("video_fps", "Quadros por segundo", "60 deixa o movimento mais suave", 60, &[(30, "30"), (60, "60"), (120, "120")]), ("video_alt", "Resolução", "Menor deixa o arquivo mais leve", 0, &[(0, "Da tela"), (1080, "1080p"), (720, "720p"), (480, "480p")]), ("video_conta", "Contagem antes de começar", "", 3, &[(0, "Não"), (3, "3 s"), (5, "5 s")])]);
-            y = self.segsp(u, x, y, w, &[("video_qualidade", "Qualidade", "Quanto maior, maior o arquivo", &[("leve", "Leve"), ("boa", "Boa"), ("maxima", "Máxima")])]);
+            let res = clipes_pg::resolucoes();
+            let res: Vec<(i64, &str)> = res.iter().map(|x| (x.0, x.1.as_str())).collect();
+            y = self.segsn(u, x, y, w, &[("video_fps", "Quadros por segundo", "60 deixa o movimento mais suave", 60, &[(30, "30"), (60, "60"), (120, "120")]), ("video_alt", "Resolução", "Menor deixa o arquivo mais leve", 0, &res), ("video_conta", "Contagem antes de começar", "", 3, &[(0, "Não"), (3, "3 s"), (5, "5 s")])]);
+            y = self.segsn(u, x, y, w, &[("video_mbps", "Qualidade (Mbps)", "Mais alto deixa mais nítido e o arquivo maior", 0, &[(0, "Auto"), (15, "15"), (30, "30"), (50, "50"), (80, "80")])]);
+            y = self.nota_tela(u, x, y, w);
+            y = self.aparelhos(u, x, y, w);
             y = self.chavesp(u, x, y, w, &[("video_som", true, "Som do PC", ""), ("video_mic", false, "Microfone", "Grava junto com o som do PC"), ("video_cursor", true, "Mostrar o cursor", ""), ("video_pilula", false, "Botão flutuante enquanto grava", "Sem ele, o tempo e o parar ficam no painel de captura")]);
             y = self.reguasp(u, x, y, w, &[("video_vol_pc", "Volume do PC no vídeo", "", 100, 0.0, 200.0, "%"), ("video_vol_mic", "Volume do microfone no vídeo", "", 100, 0.0, 200.0, "%")]);
             self.pasta_linha(u, x, y, w, true)
@@ -998,6 +1007,43 @@ impl App {
         (toque, y + g.len().div_ceil(4) as f32 * (a + 36.0))
     }
     /// Como segs, mas gravando nos ajustes do papel de parede.
+    /// De onde a captura grava. Clicar abre a lista ali mesmo.
+    fn aparelhos(&mut self, u: &mut Ui, x: f32, y: f32, w: f32) -> f32 {
+        use crate::aparelhos::{lista, Que};
+        let mut y = self.rotulo(u, x, y, "De onde gravar");
+        for (q, i, n, d) in [(Que::Mic, ic::MIC, "Microfone", "Para a sua voz"), (Que::Som, ic::SPEAKER, "Som do PC", "O que toca nesta saída entra no vídeo"), (Que::Tela, ic::DESKTOP, "Monitor", "Automático segue o jogo ou o mouse")] {
+            let l = lista(q);
+            let k = q.chave();
+            let at = self.pcfg[k].as_str().unwrap_or("").to_string();
+            let sel = l.iter().position(|a| a.0 == at);
+            let ab = *self.estado.get(k).unwrap_or(&false);
+            let a = 56.0 + if ab { l.len() as f32 * 38.0 + 8.0 } else { 0.0 };
+            self.cartao(u, x, y, w, a);
+            self.linha(u, r(x, y, w, 56.0), 0, Some((i, 0x5e5ce6)), n, d, 330.0);
+            let nome = sel.map_or("Desligado agora, usando o padrão".to_string(), |s| l[s].1.clone());
+            let (s, c) = u.area(r(x, y, w, 56.0));
+            u.txt(r(x + w - 340.0, y, 304.0, 56.0), &nome, 13.0, 600, Cor(BR, if s { 1.0 } else { 0.78 }), Al::D);
+            u.divisa(x + w - 20.0, y + 28.0, 4.5, if ab { 3 } else { 1 }, Cor(BR, 0.6));
+            if c { self.estado.insert(k, !ab); }
+            if ab { for (j, (id_, nm)) in l.iter().enumerate() {
+                let q = r(x + 8.0, y + 56.0 + j as f32 * 38.0, w - 16.0, 36.0);
+                let (s, c) = u.area(q);
+                if s || sel == Some(j) { u.ret(q, 9.0, Cor(BR, if s { 0.09 } else { 0.05 })); }
+                u.txt(r(q.x + 46.0, q.y, q.w - 90.0, q.h), nm, 13.0, if sel == Some(j) { 600 } else { 500 }, Cor(BR, 0.92), Al::E);
+                if sel == Some(j) { u.ico(q.x + 24.0, q.y + 18.0, 15.0, ic::CHECK, Cor(acento(), 1.0)); }
+                if c { self.pap(k, json!(id_)); self.estado.insert(k, false); }
+            } }
+            y += a + 10.0;
+        }
+        y + 8.0
+    }
+    /// O que passa do monitor nao aparece no video: melhor dizer do que deixar parecer defeito.
+    fn nota_tela(&self, u: &mut Ui, x: f32, y: f32, w: f32) -> f32 {
+        let hz = unsafe { let mut d = windows::Win32::Graphics::Gdi::DEVMODEW { dmSize: size_of::<windows::Win32::Graphics::Gdi::DEVMODEW>() as u16, ..Default::default() }; let _ = windows::Win32::Graphics::Gdi::EnumDisplaySettingsW(None, windows::Win32::Graphics::Gdi::ENUM_CURRENT_SETTINGS, &mut d); d.dmDisplayFrequency };
+        let sh = unsafe { windows::Win32::UI::WindowsAndMessaging::GetSystemMetrics(windows::Win32::UI::WindowsAndMessaging::SM_CYSCREEN) };
+        u.txt(r(x + 4.0, y - 10.0, w - 8.0, 18.0), &format!("O seu monitor é {sh}p a {hz} Hz. Resolução ou quadros acima disso não deixam o vídeo melhor. A gravação usa o ajuste novo na próxima vez"), 11.5, 400, Cor(BR, 0.5), Al::E);
+        y + 20.0
+    }
     fn segsp(&mut self, u: &mut Ui, x: f32, y: f32, w: f32, l: &[(&'static str, &str, &str, &[(&str, &str)])]) -> f32 {
         self.cartao(u, x, y, w, 54.0 * l.len() as f32);
         for (k, (c, n, d, op)) in l.iter().enumerate() {
@@ -1099,7 +1145,8 @@ impl App {
             if u.area(r(cx - 14.0, y + 13.0, 28.0, 28.0)).1 { self.cfgp(&[("acento", json!(n))]); }
         }
         if at.starts_with('#') { u.bola(x + w - 140.0 - 30.0 * ACENTOS.len() as f32, y + 27.0, 9.0, Cor(cor_de(&at), 1.0)); u.borda(r(x + w - 153.0 - 30.0 * ACENTOS.len() as f32, y + 14.0, 26.0, 26.0), 13.0, Cor(BR, 0.9), 1.5); }
-        if u.botao(r(x + w - 112.0, y + 12.0, 98.0, 30.0), "Outra cor", 0, true) { if let Some(c) = escolher_cor(cor_de(&at)) { self.cfgp(&[("acento", json!(format!("#{c:06x}")))]); } }
+        if u.botao(r(x + w - 112.0, y + 12.0, 98.0, 30.0), "Outra cor", 0, true) { self.pedir_cor("acento", cor_de(&at)); }
+        if let Some(c) = self.cor_nova("acento") { self.cfgp(&[("acento", json!(format!("#{c:06x}")))]); }
         y + 72.0
     }
     fn p_dock(&mut self, u: &mut Ui, x: f32, y: f32, w: f32) -> f32 {
@@ -1120,16 +1167,22 @@ impl App {
     }
     fn p_ilha(&mut self, u: &mut Ui, x: f32, y: f32, w: f32) -> f32 {
         let y = self.titulo(u, x, y, w, "Dynamic Island", "");
-        let y = self.chaves(u, x, y, w, &[("mostra_ilha", true, None, "Mostrar a ilha", ""), ("letra", true, None, "Letra da música", "Fontes e ajuste do tempo ficam em Letras"), ("avisos", true, None, "Notificações na ilha", "Substituem os avisos do Windows, que continuam na central"), ("clima", true, None, "Clima", "Temperatura quando não há música"), ("clipes", true, None, "Videoclipe junto com a música", "Mudo e sincronizado. Os vídeos ficam na pasta clipes")]);
+        let y = self.chaves(u, x, y, w, &[("mostra_ilha", true, None, "Mostrar a ilha", ""), ("letra", true, None, "Letra da música", "Fontes e ajuste do tempo ficam em Letras"), ("avisos", true, None, "Notificações na ilha", "Substituem os avisos do Windows, que continuam na central"), ("clima", true, None, "Clima", "Temperatura quando não há música"), ("ilha_som", true, None, "Volume, equalizador e Boost", "Só na música, com a ilha aberta"), ("clipes", true, None, "Videoclipe junto com a música", "Mudo e sincronizado. Os vídeos ficam na pasta clipes")]);
         let y = self.segs(u, x, y, w, &[("ilha_forma", "Formato", "", &[("pilula", "Flutuante"), ("notch", "Notch")]), ("ilha_cor", "Fundo", "Música: usa as cores da capa", &[("musica", "Música"), ("vidro", "Vidro"), ("preta", "Preta"), ("propria", "Minha cor")])]);
         self.reguas(u, x, y, w, &[("aviso_tempo", 5, "Tempo das notificações", "", 2.0, 15.0, " s")])
     }
     fn p_janelas(&mut self, u: &mut Ui, x: f32, y: f32, w: f32) -> f32 {
         let y = self.titulo(u, x, y, w, "Janelas", "");
-        let y = self.chaves(u, x, y, w, &[("anim_janelas", true, None, "Animar janelas", "Abrir, fechar, minimizar e restaurar"), ("alttab", true, None, "Alt+Tab novo", "Em vidro, no meio da tela. Setas escolhem, Q fecha"), ("alttab_janelas", false, None, "Um ícone por janela", "Só no estilo de ícones. Desligado, junta as janelas do mesmo programa"), ("transp", true, None, "Janelas transparentes", "Explorador, Bloco de Notas, Terminal e Configurações"), ("explorador_limpo", true, None, "Explorador limpo", "Recolhe a faixa de opções. Vale nas próximas janelas")]);
+        let y = self.chaves(u, x, y, w, &[("anim_janelas", true, None, "Animar janelas", "Abrir, fechar, minimizar e restaurar"), ("alttab", true, None, "Alt+Tab novo", "Em vidro, no meio da tela. Setas escolhem, Q fecha"), ("alttab_janelas", false, None, "Um ícone por janela", "Só no estilo de ícones. Desligado, junta as janelas do mesmo programa"), ("explorador_limpo", true, None, "Explorador limpo", "Recolhe a faixa de opções. Vale nas próximas janelas")]);
         let y = self.segs(u, x, y, w, &[("alttab_modo", "Estilo do Alt+Tab", "", &[("previa", "Prévia"), ("icones", "Ícones")])]);
         if u.botao(r(x, y, 210.0, 34.0), "Escolher as animações", 0, true) { self.entrar(Animacoes); u.clique = false; return y; }
-        let y = y + 52.0;
+        let mut y = self.rotulo(u, x, y + 52.0, "Transparência");
+        let tudo = self.cfg.b("solido", false);
+        y = self.chaves(u, x, y, w, &[("solido", false, None, "Tirar a transparência de tudo", "Janelas, barra, dock, ilha, painéis e menu Iniciar")]);
+        if tudo { return y; }
+        y = self.chaves(u, x, y, w, &[("transp", true, None, "Janelas transparentes", "Escolha quais logo abaixo")]);
+        if !self.cfg.b("transp", true) { return y; }
+        y = self.chaves(u, x, y, w, &[("transp_explorador", true, None, "Explorador de Arquivos", ""), ("transp_notas", true, None, "Bloco de Notas", ""), ("transp_terminal", true, None, "Terminal", "Também o PowerShell e o Prompt"), ("transp_config", true, None, "Configurações", "E os apps da loja do Windows"), ("transp_outros", true, None, "Ferramentas do Windows", "Paint, Registro e Painel de Controle")]);
         self.reguas(u, x, y, w, &[("transp_forca", 88, "Opacidade", "Mais transparente ou mais sólido", 60.0, 98.0, "%")])
     }
 
@@ -1499,14 +1552,7 @@ fn ponto() -> Result<(), String> {
 /// A cor de destaque que vale agora: a que o tema esta seguindo ou a escolhida.
 pub fn cor_atual() -> u32 { let c = barra::Cfg::ler(); (c.s("tema_segue", "nada") != "nada").then(|| std::fs::read_to_string(ajustes::dados().join("tema_cor.txt")).ok()).flatten().and_then(|c| crate::visual::hex(c.trim())).unwrap_or_else(|| cor_de(&c.s("acento", "Azul"))) }
 pub fn cor_de(n: &str) -> u32 { ACENTOS.iter().find(|a| a.0 == n).map(|a| a.1).or_else(|| u32::from_str_radix(n.strip_prefix('#')?, 16).ok()).unwrap_or(0x0a84ff) }
-fn escolher_cor(c: u32) -> Option<u32> {
-    use windows::Win32::UI::Controls::Dialogs::*;
-    let tr = |c: u32| (c & 255) << 16 | c & 0xff00 | c >> 16 & 255;
-    let mut l = [COLORREF(0xffffff); 16];
-    for (k, a) in ACENTOS.iter().enumerate() { l[k] = COLORREF(tr(a.1)); }
-    let mut o = CHOOSECOLORW { lStructSize: size_of::<CHOOSECOLORW>() as u32, rgbResult: COLORREF(tr(c)), lpCustColors: l.as_mut_ptr(), Flags: CC_FULLOPEN | CC_RGBINIT, ..Default::default() };
-    unsafe { ChooseColorW(&mut o) }.as_bool().then(|| tr(o.rgbResult.0))
-}
+include!("cores_pg.rs");
 fn escolher_pasta() -> Option<String> {
     use windows::Win32::System::Com::*;
     use windows::Win32::UI::Shell::*;

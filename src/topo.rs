@@ -86,11 +86,11 @@ pub fn quadro(c: &mut Casca) -> bool {
     let mut x = w - 8.0;
     let ordem = ordem(&c.cfg, t.plug.len());
     for i in ordem { if t.p[i].vis { x -= t.p[i].larg.v; t.p[i].x = x; x -= 2.0; } }
-    let (fosco, forca) = (g("vidro", true), (20.0 + c.cfg.n("forca", 45) as f32 * 2.1).min(235.0) / 255.0);
-    let (bc, bc2, bo) = (crate::visual::hex(&c.cfg.s("barra_cor", "")), crate::visual::hex(&c.cfg.s("barra_cor2", "")), c.cfg.f("barra_opac", 0.9) as f32);
+    let (fosco, forca) = (g("vidro", true) && !solido(), (20.0 + c.cfg.n("forca", 45) as f32 * 2.1).min(235.0) / 255.0);
+    let (bc, bc2, bo) = (crate::visual::hex(&c.cfg.s("barra_cor", "")), crate::visual::hex(&c.cfg.s("barra_cor2", "")), if solido() { 1.0 } else { c.cfg.f("barra_opac", 0.9) as f32 });
     let zb = if folga() > 0.0 { alt() * c.cfg.n("barra_canto", 70) as f32 / 200.0 } else { 0.0 };
     let bor = crate::visual::hex(&c.cfg.s("barra_borda", ""));
-    let opv = c.cfg.g("barra_opac").and_then(|v| v.as_f64()).map(|v| v as f32);
+    let opv = c.cfg.g("barra_opac").and_then(|v| v.as_f64()).map(|v| v as f32).filter(|_| !solido()).or(solido().then_some(1.0));
     let (p, c0, c1, mix, luz) = (&t.p, t.c0, t.c1, 1.0 - (1.0 - t.mix).powi(3), t.luz);
     t.f.pintar(&mut c.ui, dt, |u, w, h| {
         if let Some(x) = bc { u.ret(r(0.0, 0.0, w, h), zb, Cor(x, bo)); if let Some(y) = bc2 { let b = u.tinta((0.0, 0.0), (w, 0.0), &[(0.0, Cor(y, 0.0)), (1.0, Cor(y, bo))], 1.0); u.ret_com(r(0.0, 0.0, w, h), zb, b.as_ref()); } } else { u.ret(r(0.0, 0.0, w, h), zb, Cor(0x1c1c1f, opv.unwrap_or(if fosco && zb == 0.0 { forca } else { 0.92 }))); }

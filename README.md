@@ -43,6 +43,10 @@ Windows 10 ou 11, 64 bits. Grátis e de código aberto.
 <td width="50%" valign="top"><img src="imagens/plugins.jpg" alt="Plugins"><br><b>Plugins</b><br>Widgets na área de trabalho e itens na barra. <a href="PLUGINS.md">Como fazer</a>.</td>
 <td width="50%" valign="top"><img src="imagens/animacoes.jpg" alt="Animações"><br><b>Animações</b><br>15 prontas para minimizar, abrir e fechar, ou crie a sua.</td>
 </tr>
+<tr>
+<td width="50%" valign="top"><img src="imagens/som.jpg" alt="Equalizador e Boost"><br><b>Equalizador e Boost</b><br>Volume só da música, 8 faixas e mais força, direto na ilha.</td>
+<td width="50%" valign="top"><img src="imagens/cor.jpg" alt="A cor que você quiser"><br><b>A cor que você quiser</b><br>Roda de cores com brilho e código para barra, dock, ilha e painéis.</td>
+</tr>
 </table>
 
 ## Instalar
@@ -59,7 +63,7 @@ O app avisa quando sai versão nova e pergunta antes de trocar.
 | --- | --- |
 | `Ctrl` `Alt` `V` | Configurações |
 | `Ctrl` `Alt` `W` | Trocar o papel de parede |
-| `Print Screen` | Print de uma área |
+| `Print Screen` ou `Windows` `Shift` `S` | Print de uma área |
 | `Ctrl` `Alt` `G` | Gravar a tela |
 | `Ctrl` `Alt` `Z` | Painel de captura |
 | `Alt` `F10` | Salvar um clipe, com o replay ligado |
@@ -97,7 +101,7 @@ Get-FileHash .\GustavoCustomizer-Setup.exe
 O resultado tem que ser:
 
 ```
-F48C008401E000E6C070B95DC4E0B85DF02AE2990420191B80662A4A94AC2309
+6DEB7ABB2F2957937894AF822A04FF637E56295095549C9466559463488844C5
 ```
 
 </details>
@@ -143,6 +147,8 @@ O programa sai em `target/x86_64-pc-windows-gnu/release/GustavoCustomizer.exe`. 
 | `src/pagina.rs` | Papéis de página web (WebView2) |
 | `src/busca.rs`, `painel.rs` | Busca e painel de captura |
 | `src/plugins.rs`, `anima.rs`, `letras.rs` | Plugins, animações e letras |
+| `src/reforco.rs`, `limitador.rs` | Volume da música, equalizador e Boost |
+| `src/arrasta.rs`, `espera.rs` | Arrastar para o dock e abertura rápida |
 | `src/clipador.rs`, `mp4.rs`, `tocador.rs` | Clipes |
 | `src/visual.rs`, `loja.rs`, `yt.rs` | Visuais, loja e YouTube |
 | `src/instala.rs`, `janelinha.rs`, `atualiza.rs` | Instalador e atualização |

@@ -32,6 +32,8 @@ fn juntar(c: &Value) -> Vec<(PathBuf, String)> {
     l.extend(std::fs::read_dir(captura::pasta(c, true)).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.is_file() && mp(p)).map(|p| (p, "Gravações".to_string())));
     l
 }
+/// A da tela primeiro, com o numero dela, e so as menores que ela.
+pub fn resolucoes() -> Vec<(i64, String)> { let h = unsafe { GetSystemMetrics(SM_CYSCREEN) }; let mut l = vec![(0, format!("{h}p (sua tela)"))]; for k in [1440, 1080, 720, 480] { if k < h { l.push((k as i64, format!("{k}p"))); } } l }
 fn assinar(c: &Value) -> u64 { juntar(c).iter().fold(7u64, |h, (p, _)| h.wrapping_mul(31).wrapping_add(id(&p.to_string_lossy()))) }
 fn ler_lista(c: &Value, cor: &Correio) {
     let _ = unsafe { windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED) };
@@ -402,9 +404,11 @@ impl App {
         let mut y = self.clp_estado(u, x, y, w);
         y = self.grupo_teclas(u, x, y, w, &["clipe", "faz:painel"]);
         y = self.segsp(u, x, y, w, &[("gr_quando", "Quando guardar", "Num jogo em janela, grava só a parte do jogo", &[("sempre", "Tela inteira"), ("jogos", "Só em jogos")])]);
+        let res = resolucoes();
+        let res: Vec<(i64, &str)> = res.iter().map(|x| (x.0, x.1.as_str())).collect();
         y = self.segsn(u, x, y, w, &[
             ("gr_seg", "Quanto tempo guardar", "O tamanho de cada clipe", 30, &[(15, "15 s"), (30, "30 s"), (60, "1 min"), (120, "2 min"), (300, "5 min")]),
-            ("gr_alt", "Resolução", "", 0, &[(0, "Da tela"), (1440, "1440p"), (1080, "1080p"), (720, "720p")]),
+            ("gr_alt", "Resolução", "Menor deixa o arquivo mais leve", 0, &res),
             ("gr_fps", "Quadros por segundo", "60 é o melhor equilíbrio", 60, &[(30, "30"), (60, "60"), (120, "120")]),
             ("gr_mbps", "Qualidade (Mbps)", "Mais alto deixa mais nítido e maior", 0, &[(0, "Auto"), (15, "15"), (30, "30"), (50, "50"), (80, "80")])]);
         let a = clipador::aj(&self.pcfg);
@@ -412,9 +416,11 @@ impl App {
         let (cw, ch) = if a.alt == 0 || a.alt >= sh { (sw, sh) } else { (sw * a.alt / sh.max(1), a.alt) };
         let t = clipador::taxa(&a, cw, ch) as f64;
         let p = clipador::prova();
-        let motor = if p["ok"] == true { format!("Gravando com: {}", p["texto"].as_str().unwrap_or("")) } else { String::new() };
+        let motor = if p["cpu"] == true { "Pelo processador: a placa de vídeo não respondeu. Reinicie o PC".to_string() } else if p["ok"] == true { format!("Gravando com: {}", p["texto"].as_str().unwrap_or("")) } else { String::new() };
         u.txt(r(x + 4.0, y - 10.0, w - 8.0, 18.0), &format!("{cw}x{ch} a {} fps, {:.0} Mbps. Cada clipe fica com até {} e usa isso de memória. {motor}", a.fps, t / 1e6, gb(((t + 192_000.0) * a.seg / 8.0) as u64)), 11.5, 400, Cor(BR, 0.5), Al::E);
         y += 20.0;
+        y = self.nota_tela(u, x, y, w);
+        y = self.aparelhos(u, x, y, w);
         y = self.chavesp(u, x, y, w, &[("gr_som", true, "Som do PC", ""), ("gr_mic", false, "Microfone", "Junta a sua voz ao clipe"), ("gr_cursor", true, "Mostrar o cursor", ""), ("gr_bip", true, "Som ao salvar", "Dois toques curtos, para saber sem tirar o olho do jogo")]);
         y = self.reguasp(u, x, y, w, &[("gr_vol", "Volume do PC no clipe", "", 100, 0.0, 200.0, "%"), ("gr_vol_mic", "Volume do microfone no clipe", "", 100, 0.0, 200.0, "%")]);
         self.pasta_linha(u, x, y, w, true)

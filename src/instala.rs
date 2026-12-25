@@ -91,6 +91,19 @@ pub fn escurecer() {
     if std::fs::write(&g, Value::Object(o).to_string()).is_err() { return; }
     for (k, v) in l { let _ = reg::por(reg::Raiz::U, TEMA, k, Some(&reg::Val::Dw(v))); }
 }
+/// Menu Iniciar e central do Windows sem transparencia; ao voltar, fica como estava.
+pub fn windows_solido(on: bool) {
+    let g = dados().join("transp_windows.txt");
+    if on {
+        if g.exists() { return; }
+        let v = reg::dw(reg::Raiz::U, TEMA, "EnableTransparency");
+        if std::fs::write(&g, v.map_or(1, |v| v).to_string()).is_err() { return; }
+        let _ = reg::por(reg::Raiz::U, TEMA, "EnableTransparency", Some(&reg::Val::Dw(0)));
+    } else if let Ok(t) = std::fs::read_to_string(&g) {
+        let _ = reg::por(reg::Raiz::U, TEMA, "EnableTransparency", Some(&reg::Val::Dw(t.trim().parse().unwrap_or(1))));
+        let _ = std::fs::remove_file(&g);
+    }
+}
 /// No comeco de qualquer abertura. Quase sempre so confere e sai.
 pub fn preparar(sem_pagina: bool) {
     unsafe {
@@ -107,7 +120,7 @@ pub fn preparar(sem_pagina: bool) {
     }
 }
 /// Bem depois de a barra nova abrir: a pasta antiga (com o Python que ela usava) nao serve mais.
-pub fn faxina() { let v = velha(); if v.join("mudou_de_casa").exists() && std::fs::remove_dir_all(v.join("venv")).is_ok() | !v.join("venv").exists() { let _ = std::fs::remove_dir_all(&v); } }
+pub fn faxina() { if let Some(d) = eu().parent() { for e in std::fs::read_dir(d).into_iter().flatten().flatten() { let n = e.file_name().to_string_lossy().to_lowercase(); if n.starts_with("gustavocustomizer.velho") && n.ends_with(".exe") { let _ = std::fs::remove_file(e.path()); } } } let v = velha(); if v.join("mudou_de_casa").exists() && std::fs::remove_dir_all(v.join("venv")).is_ok() | !v.join("venv").exists() { let _ = std::fs::remove_dir_all(&v); } }
 
 // instalar ----------------------------------------------------------------------
 const DESINST: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\GustavoCustomizer";

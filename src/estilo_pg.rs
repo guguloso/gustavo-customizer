@@ -76,7 +76,8 @@ impl App {
             let b = r(x + w - 112.0, q.y + 12.0, 98.0, 30.0);
             if let Some(a) = at { u.bola(b.x - 26.0, q.y + 27.0, 10.0, Cor(a, 1.0)); u.borda(r(b.x - 37.0, q.y + 16.0, 22.0, 22.0), 11.0, Cor(BR, 0.35), 1.2); }
             if at.is_some() && u.botao(r(b.x - 116.0, b.y, 68.0, 30.0), "Tirar", 0, true) { self.cfgp(&[(c, Value::Null)]); }
-            if u.botao(b, if at.is_some() { "Trocar" } else { "Escolher" }, 0, true) { if let Some(n) = escolher_cor(at.unwrap_or(acento())) { self.cfgp(&[(c, json!(format!("#{n:06x}")))]); } }
+            if u.botao(b, if at.is_some() { "Trocar" } else { "Escolher" }, 0, true) { self.pedir_cor(c, at.unwrap_or(acento())); }
+            if let Some(n) = self.cor_nova(c) { self.cfgp(&[(c, json!(format!("#{n:06x}")))]); }
         }
         y + 54.0 * l.len() as f32 + 18.0
     }
@@ -505,7 +506,7 @@ impl App {
             match o.tipo.as_str() {
                 "chave" => { let b = at == true; if u.chave(i, x + w - 58.0, q.y + 14.5, b, true) { novo = Some((o.k.clone(), json!(!b))); } }
                 "numero" => { let n = at.as_f64().unwrap_or(0.0) as f32; u.txt(r(x + w - 66.0, q.y, 50.0, 54.0), &format!("{n:.0}"), 12.0, 600, Cor(BR, 0.7), Al::D); if let Some(n) = u.regua(i, x + w - 280.0, q.y + 27.0, 200.0, n, o.de as f32, (o.ate as f32).max(o.de as f32 + 1.0)) { novo = Some((o.k.clone(), json!(n as i64))); } }
-                "cor" => { let a = crate::visual::hex(at.as_str().unwrap_or("")).unwrap_or(0xffffff); u.bola(x + w - 136.0, q.y + 27.0, 10.0, Cor(a, 1.0)); u.borda(r(x + w - 147.0, q.y + 16.0, 22.0, 22.0), 11.0, Cor(BR, 0.35), 1.2); if u.botao(r(x + w - 112.0, q.y + 12.0, 98.0, 30.0), "Trocar", 0, true) { if let Some(n) = escolher_cor(a) { novo = Some((o.k.clone(), json!(format!("#{n:06x}")))); } } }
+                "cor" => { let a = crate::visual::hex(at.as_str().unwrap_or("")).unwrap_or(0xffffff); u.bola(x + w - 136.0, q.y + 27.0, 10.0, Cor(a, 1.0)); u.borda(r(x + w - 147.0, q.y + 16.0, 22.0, 22.0), 11.0, Cor(BR, 0.35), 1.2); if u.botao(r(x + w - 112.0, q.y + 12.0, 98.0, 30.0), "Trocar", 0, true) { self.pedir_cor(&format!("{}|{}", v.arq, o.k), a); } if let Some(n) = self.cor_nova(&format!("{}|{}", v.arq, o.k)) { novo = Some((o.k.clone(), json!(format!("#{n:06x}")))); } }
                 "lista" => { let n: Vec<&str> = o.lista.iter().map(|s| s.as_str()).collect(); let s = n.iter().position(|x| Some(*x) == at.as_str()).unwrap_or(0); if let Some(k) = u.seg(i, x + w - 14.0, q.y + 13.0, &n, s) { novo = Some((o.k.clone(), json!(n[k]))); } }
                 _ => { let ch: &'static str = ["pl0", "pl1", "pl2", "pl3", "pl4", "pl5", "pl6", "pl7"][k % 8]; let mut t = if u.foco == Some(i) { self.campos.remove(ch).unwrap_or_default() } else { at.as_str().unwrap_or("").to_string() }; if u.campo(i, r(x + w - 254.0, q.y + 10.0, 240.0, 34.0), &mut t, "", None).is_some() { novo = Some((o.k.clone(), json!(t))); } self.campos.insert(ch, t); }
             }

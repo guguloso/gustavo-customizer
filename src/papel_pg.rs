@@ -189,7 +189,8 @@ impl App {
                     let c = crate::shader::nums(&v);
                     let h = c.iter().take(3).fold(0u32, |h, x| h << 8 | (x.clamp(0.0, 1.0) * 255.0).round() as u32);
                     u.fixo = true; u.bola(x + w - 136.0, y + 27.0, 11.0, Cor(h, 1.0)); u.fixo = false; u.borda(r(x + w - 148.0, y + 15.0, 24.0, 24.0), 12.0, Cor(BR, 0.25), 1.0);
-                    if u.botao(r(x + w - 112.0, y + 12.0, 98.0, 30.0), "Trocar", 0, true) { if let Some(c) = escolher_cor(h) { let f = |s: u32| (c >> s & 255) as f32 / 255.0; palco::por_prop(&i, &k, json!(format!("{:.4} {:.4} {:.4}", f(16), f(8), f(0)))); } }
+                    if u.botao(r(x + w - 112.0, y + 12.0, 98.0, 30.0), "Trocar", 0, true) { self.pedir_cor(&format!("{i}|{k}"), h); }
+                    if let Some(c) = self.cor_nova(&format!("{i}|{k}")) { let f = |s: u32| (c >> s & 255) as f32 / 255.0; palco::por_prop(&i, &k, json!(format!("{:.4} {:.4} {:.4}", f(16), f(8), f(0)))); }
                 }
                 "combo" => {
                     let o: Vec<(String, Value)> = p["options"].as_array().into_iter().flatten().map(|o| (rotular(o["label"].as_str().unwrap_or(""), ""), o["value"].clone())).collect();

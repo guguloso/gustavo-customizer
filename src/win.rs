@@ -360,7 +360,9 @@ pub unsafe fn de_icone(hi: HICON) -> Option<Foto> {
 }
 
 // transparencia e animacao das janelas dos outros --------------------------
-const TRANSP: &[&str] = &["explorer", "notepad", "mspaint", "regedit", "mmc", "control", "windowsterminal", "powershell", "cmd", "applicationframehost"];
+/// Programas que podem ficar transparentes, cada grupo com o seu interruptor.
+pub const GRUPOS: &[(&str, &[&str])] = &[("transp_explorador", &["explorer"]), ("transp_notas", &["notepad"]), ("transp_terminal", &["windowsterminal", "powershell", "cmd"]), ("transp_config", &["applicationframehost"]), ("transp_outros", &["mspaint", "regedit", "mmc", "control"])];
+pub static FORA: LazyLock<Mutex<Vec<&'static str>>> = LazyLock::new(Default::default);
 pub static NOSSAS: LazyLock<Mutex<HashSet<isize>>> = LazyLock::new(Default::default);
 pub fn nossa(h: HWND) -> bool { NOSSAS.lock().unwrap().contains(&(h.0 as isize)) }
 /// 100 devolve a janela ao normal. So mexe nas que nao eram transparentes por conta propria.
@@ -387,9 +389,10 @@ pub fn alfa(h: HWND, v: f32, manter: bool) {
     unsafe { let _ = SetLayeredWindowAttributes(h, COLORREF(0), v.round().clamp(0.0, 255.0) as u8, LWA_ALPHA); }
     if v >= 255.0 && !manter { por_ex(h, ex(h) & !WS_EX_LAYERED.0); }
 }
-pub fn pode_transparente(h: HWND, e: &str) -> bool { let b = base(e); TRANSP.contains(&b.as_str()) && (b != "explorer" || classe(h) == "CabinetWClass") }
+fn da_lista(h: HWND, e: &str) -> bool { let b = base(e); GRUPOS.iter().any(|g| g.1.contains(&b.as_str())) && (b != "explorer" || classe(h) == "CabinetWClass") }
+pub fn pode_transparente(h: HWND, e: &str) -> bool { da_lista(h, e) && !FORA.lock().unwrap().contains(&base(e).as_str()) }
 pub fn opacas(tudo: bool) {
-    if tudo { for j in janelas() { let h = HWND(j.h as *mut _); if pode_transparente(h, &j.exe) && propria(h) { NOSSAS.lock().unwrap().insert(j.h); } } } // depois de uma queda ninguem lembra quais eram
+    if tudo { for j in janelas() { let h = HWND(j.h as *mut _); if da_lista(h, &j.exe) && propria(h) { NOSSAS.lock().unwrap().insert(j.h); } } } // depois de uma queda ninguem lembra quais eram
     let l: Vec<isize> = NOSSAS.lock().unwrap().iter().copied().collect();
     for h in l { let h = HWND(h as *mut _); if existe(h) { transparente(h, 100); } }
     NOSSAS.lock().unwrap().clear();

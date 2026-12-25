@@ -12,6 +12,8 @@ use std::sync::Arc;
 #[derive(Clone)] pub struct Trilha { pub som: bool, pub w: u32, pub h: u32, pub escala: u32, stsd: Vec<u8>, pub am: Vec<Am>, /** onde a trilha acaba */ pub fim: i64, /** o que pular no comeco */ pub pula: i64 }
 
 // caixas ------------------------------------------------------------------------
+impl Trilha { /// Mesmo formato: da para juntar no mesmo video.
+    pub fn igual(&self, o: &Trilha) -> bool { (self.w, self.h, self.escala) == (o.w, o.h, o.escala) && self.stsd == o.stsd } }
 fn cx(n: &[u8; 4], c: &[&[u8]]) -> Vec<u8> { let t: usize = 8 + c.iter().map(|x| x.len()).sum::<usize>(); let mut o = Vec::with_capacity(t); o.extend((t as u32).to_be_bytes()); o.extend(n); for x in c { o.extend(*x); } o }
 fn b4(l: &[u32]) -> Vec<u8> { l.iter().flat_map(|x| x.to_be_bytes()).collect() }
 fn b2(l: &[u16]) -> Vec<u8> { l.iter().flat_map(|x| x.to_be_bytes()).collect() }

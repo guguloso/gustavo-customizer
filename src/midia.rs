@@ -23,6 +23,7 @@ impl Faixa {
     pub fn ir(&mut self, t: f64) { self.base = t; self.quando = agora(); }
     pub fn linha(&self) -> i32 { let p = self.pos() + 0.3 + self.ajuste + ADIANTA.load(Relaxed) as f64 / 1000.0; self.letra.iter().take_while(|l| l.0 <= p).count() as i32 - 1 }
 }
+pub static APP: Mutex<String> = Mutex::new(String::new()); // nome que o player deu ao Windows
 pub static F: Mutex<Option<Faixa>> = Mutex::new(None);
 pub fn faixa() -> Faixa { F.lock().unwrap().clone().unwrap_or_default() }
 pub enum Cmd { Tocar, Prox, Ant, Ir(f64), Nada }
@@ -231,7 +232,7 @@ fn rodar(rx: &Receiver<Cmd>) -> windows::core::Result<()> {
         if ag - novidade < 3.0 || f.est != Est::Nada && f.dur < 1.0 && (ag * 2.0) as i64 % 3 == 0 { b |= TEMPO; } // a duracao da musica nova chega um pouco depois do nome
         if b & (TROCA | ESTADO) != 0 {
             let n = escolher(&g, s.as_ref());
-            if n.as_ref().and_then(|n| n.SourceAppUserModelId().ok()).map(|i| i.to_string()) != s.as_ref().map(|s| s.id.clone()) { s = n.map(|n| Seguido::novo(n, &bits)); nota(&format!("player: {}", s.as_ref().map_or("nenhum", |s| s.id.as_str()))); f.est = Est::Nada; b |= PROPS | ESTADO | TEMPO; }
+            if n.as_ref().and_then(|n| n.SourceAppUserModelId().ok()).map(|i| i.to_string()) != s.as_ref().map(|s| s.id.clone()) { s = n.map(|n| Seguido::novo(n, &bits)); *APP.lock().unwrap() = s.as_ref().map_or(String::new(), |s| s.id.clone()); nota(&format!("player: {}", s.as_ref().map_or("nenhum", |s| s.id.as_str()))); f.est = Est::Nada; b |= PROPS | ESTADO | TEMPO; }
         }
         let mut n = f.clone();
         if b & ESTADO != 0 {

@@ -183,6 +183,7 @@ pub fn abrir(modo: &str) {
         c().unwrap().pintar(h);
         let _ = ShowWindow(h, SW_SHOW);
         let _ = SetForegroundWindow(h);
+        crate::espera::mostrou("print");
         let _ = SetFocus(Some(h));
         let mut m = MSG::default();
         while GetMessageW(&mut m, None, 0, 0).as_bool() { let _ = TranslateMessage(&m); DispatchMessageW(&m); }

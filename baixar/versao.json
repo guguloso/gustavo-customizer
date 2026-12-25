@@ -1,13 +1,13 @@
 {
- "versao": "5.5.3",
- "sha256": "f48c008401e000e6c070b95dc4e0b85df02ae2990420191b80662a4a94ac2309",
- "tamanho": 6871552,
+ "versao": "5.8.1",
+ "sha256": "6deb7abb2f2957937894af822a04ff637e56295095549c9466559463488844c5",
+ "tamanho": 7115264,
  "novidades": [
-  "Tecla Windows abre a busca nova: apps, comandos, contas e internet",
-  "Barra, dock, ícones e painéis seguem a cor da música ou do papel",
-  "Painel de captura no Ctrl + Alt + Z e avisos novos",
-  "Plugins com widgets, 15 animações de janela e a tela Programas em seis formatos",
-  "Letras de mais lugares, e quase tudo pode ser personalizado",
-  "Avisos do Windows sem quedas e barra que não some mais"
+  "Atalhos abrem quase na hora, até com o jogo em tela cheia",
+  "Dynamic Island com volume só da música, equalizador e Boost",
+  "Arraste arquivos para o dock: a janela vem para a frente, ou abra com o app",
+  "Replay contínuo, qualidade em Mbps, e funciona com monitor virtual",
+  "Win + Shift + S abre o nosso print, e escolha microfone, som e monitor",
+  "Seletor de cor novo, transparência por programa e busca de processo arrumada"
  ]
 }

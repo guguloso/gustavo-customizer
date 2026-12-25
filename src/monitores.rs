@@ -200,7 +200,7 @@ static SOM: OnceLock<Sender<Som>> = OnceLock::new();
 pub static VOL: AtomicI32 = AtomicI32::new(50);
 pub static MIXER: AtomicBool = AtomicBool::new(false);
 pub fn som(c: Som) { if let Som::Por(v) = &c { VOL.store(*v, Relaxed); } if let Some(t) = SOM.get() { let _ = t.send(c); } }
-fn saida() -> windows::core::Result<IMMDevice> { unsafe { let e: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?; e.GetDefaultAudioEndpoint(eRender, eMultimedia) } }
+pub fn saida() -> windows::core::Result<IMMDevice> { unsafe { let e: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?; e.GetDefaultAudioEndpoint(eRender, eMultimedia) } }
 fn sessoes() -> windows::core::Result<Vec<(String, ISimpleAudioVolume)>> {
     unsafe {
         let m: IAudioSessionManager2 = saida()?.Activate(CLSCTX_ALL, None)?;
@@ -221,7 +221,7 @@ pub fn olheiro() {
             while let Some(Som::Por(_)) = c { match rx.try_recv() { Ok(x @ Som::Por(_)) => c = Some(x), Ok(x) => { por_vol(&mut e, c.take()); c = Some(x); break; } Err(_) => break } } // arrastando: vale so o ultimo valor
             if PAUSA.load(Relaxed) && c.is_none() { continue; }
             n += 1;
-            if let Some(Som::App(x, v)) = &c { for (a, s) in sessoes().unwrap_or_default() { if a.eq_ignore_ascii_case(x) { unsafe { let _ = s.SetMasterVolume(*v as f32 / 100.0, std::ptr::null()); let _ = s.SetMute(false, std::ptr::null()); } } } continue; }
+            if let Some(Som::App(x, v)) = &c { if crate::reforco::por_de(x, *v) { continue; } for (a, s) in sessoes().unwrap_or_default() { if a.eq_ignore_ascii_case(x) { unsafe { let _ = s.SetMasterVolume(*v as f32 / 100.0, std::ptr::null()); let _ = s.SetMute(false, std::ptr::null()); } } } continue; }
             let parado = c.is_none();
             if n % 12 == 0 { e = None; } // o aparelho de som pode ter mudado
             por_vol(&mut e, c);
@@ -229,7 +229,7 @@ pub fn olheiro() {
             if parado {
                 if MIXER.load(Relaxed) {
                     let mut l: Vec<(String, i32)> = vec![];
-                    for (x, s) in sessoes().unwrap_or_default() { let v = unsafe { if s.GetMute().is_ok_and(|m| m.as_bool()) { 0 } else { (s.GetMasterVolume().unwrap_or(0.0) * 100.0).round() as i32 } }; match l.iter_mut().find(|y| y.0.eq_ignore_ascii_case(&x)) { Some(y) => y.1 = y.1.max(v), None => l.push((x, v)) } }
+                    for (x, s) in sessoes().unwrap_or_default() { let v = unsafe { if s.GetMute().is_ok_and(|m| m.as_bool()) { 0 } else { (s.GetMasterVolume().unwrap_or(0.0) * 100.0).round() as i32 } }; let v = crate::reforco::volume_de(&x).unwrap_or(v); match l.iter_mut().find(|y| y.0.eq_ignore_ascii_case(&x)) { Some(y) => y.1 = y.1.max(v), None => l.push((x, v)) } }
                     l.sort_by_key(|x| win::base(&x.0));
                     avisar(Ev::Apps(l));
                 }

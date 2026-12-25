@@ -16,7 +16,7 @@ const INTOCAVEIS: &[&str] = &["system", "[system process]", "registry", "memory 
 #[derive(Clone, Default)] pub struct Gr { nome: String, rot: String, exe: String, cpu: f32, mem: u64, pids: Vec<u32> }
 pub struct Lido { g: Vec<Gr>, uso: u64, total: u64, n: usize, io: f64 }
 const LIN: f32 = 42.0; const TOPO: f32 = 262.0; const L: f32 = 780.0; const A: f32 = 640.0; const ALT: f32 = A - 12.0 - TOPO - 56.0;
-pub struct Tarefas { pub f: Folha, g: Vec<Gr>, vis: Vec<usize>, ordem: u8, sel: Option<String>, hist: [Vec<f32>; 4], txt: [String; 4], info: Option<(u64, u64, usize)>, rol: Fis, tq: Toque, busca: String, arr: Option<(i32, i32)>, vivo: Arc<AtomicBool>, pngs: HashMap<String, String> }
+pub struct Tarefas { pub f: Folha, g: Vec<Gr>, vis: Vec<usize>, ordem: u8, sel: Option<String>, hist: [Vec<f32>; 4], txt: [String; 4], info: Option<(u64, u64, usize)>, rol: Fis, tq: Toque, busca: String, no_campo: bool, pisca: Instant, visto: (bool, bool), arr: Option<(i32, i32)>, vivo: Arc<AtomicBool>, pngs: HashMap<String, String> }
 fn gb(b: u64) -> String { if b >= 1 << 30 { format!("{:.1} GB", b as f64 / 1073741824.0).replace('.', ",") } else { format!("{:.0} MB", b as f64 / 1048576.0) } }
 fn leitor(vivo: Arc<AtomicBool>) {
     let n = std::thread::available_parallelism().map_or(1, |n| n.get()) as f32;
@@ -54,7 +54,7 @@ fn leitor(vivo: Arc<AtomicBool>) {
     }
 }
 pub fn abrir(c: &mut Casca) {
-    if let Some(t) = &c.tar { unsafe { let _ = SetForegroundWindow(t.f.h); } return; }
+    if let Some(t) = &c.tar { win::focar(t.f.h); return; }
     let mut f = Folha::nova("Tarefas", true);
     unsafe { SetWindowLongPtrW(f.h, GWL_EXSTYLE, (WS_EX_LAYERED | WS_EX_APPWINDOW).0 as isize); let _ = SetWindowPos(f.h, Some(HWND_NOTOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); }
     let (e, a) = (f.esc(), win::area_util());
@@ -64,11 +64,11 @@ pub fn abrir(c: &mut Casca) {
     let vivo = Arc::new(AtomicBool::new(true));
     let v = vivo.clone();
     std::thread::spawn(move || leitor(v));
-    c.tar = Some(Tarefas { f, g: vec![], vis: vec![], ordem: 2, sel: None, hist: std::array::from_fn(|_| vec![0.0; 60]), txt: Default::default(), info: None, rol: Fis::nova(0.0, 380.0, 36.0), tq: Toque::novo(0.92), busca: String::new(), arr: None, vivo, pngs: HashMap::new() });
+    c.tar = Some(Tarefas { f, g: vec![], vis: vec![], ordem: 2, sel: None, hist: std::array::from_fn(|_| vec![0.0; 60]), txt: Default::default(), info: None, rol: Fis::nova(0.0, 380.0, 36.0), tq: Toque::novo(0.92), busca: String::new(), no_campo: true, pisca: Instant::now(), visto: (false, false), arr: None, vivo, pngs: HashMap::new() });
     let u = c.uso;
     c.tar.as_mut().unwrap().uso(&u);
     quadro(c);
-    unsafe { let _ = SetForegroundWindow(c.tar.as_ref().unwrap().f.h); }
+    win::focar(c.tar.as_ref().unwrap().f.h); // sem isto o Windows as vezes nao entrega o teclado
 }
 impl Drop for Tarefas { fn drop(&mut self) { self.vivo.store(false, Relaxed); } }
 impl Tarefas {
@@ -103,8 +103,15 @@ impl Tarefas {
 }
 fn b_fim() -> R { r(L - 164.0, A - 58.0, 136.0, 32.0) }
 fn b_win() -> R { r(28.0, A - 58.0, 190.0, 32.0) }
+fn campo() -> R { r(L - 270.0, 25.0, 240.0, 32.0) }
+fn limpa() -> R { let c = campo(); r(c.x + c.w - 26.0, c.y + 6.0, 20.0, 20.0) }
 const COLS: [(f32, f32, &str); 3] = [(40.0, 300.0, "Programa"), (440.0, 90.0, "CPU"), (560.0, 110.0, "Memória")];
 pub fn quadro(c: &mut Casca) -> bool {
+    let Some(t) = &mut c.tar else { return false };
+    let on = t.no_campo && win::frente() == t.f.h;
+    let v = (on, on && t.pisca.elapsed().as_millis() % 1060 < 560);
+    if v != t.visto { t.visto = v; t.f.suja = true; }
+    if on { c.em_breve(180); } // o tracinho piscando
     let Some(t) = &mut c.tar else { return false };
     if !t.f.suja { return false; }
     let ini = (t.rol.v / LIN) as usize;
@@ -119,15 +126,28 @@ pub fn quadro(c: &mut Casca) -> bool {
         painel(u, q, 13.0, Cor(0x1c1c1f, 1.0));
         u.bola(34.0, 34.0, 6.5, Cor(0xff5f57, 1.0)); u.ico(34.0, 34.0, 7.0, ic::XIS, Cor(0x5a0000, 0.67));
         u.txt(r(56.0, 24.0, 240.0, 32.0), "Tarefas", 18.0, 700, Cor(BR, 0.96), Al::E);
-        let cp = r(L - 262.0, 26.0, 232.0, 30.0);
-        u.ret(cp, 8.0, Cor(BR, 0.07)); u.borda(cp, 8.0, Cor(BR, 0.1), 1.0);
-        if t2.busca.is_empty() { u.txt(r(cp.x + 12.0, cp.y, 210.0, 30.0), "Buscar processo", 12.0, 500, Cor(BR, 0.42), Al::E); } else { u.txt(r(cp.x + 12.0, cp.y, 210.0, 30.0), &t2.busca, 12.0, 500, Cor(BR, 0.94), Al::E); let l = u.larg(&t2.busca, 12.0, 500).min(208.0); u.ret(r(cp.x + 13.0 + l, cp.y + 8.0, 1.5, 14.0), 0.0, Cor(acento(), 1.0)); }
+        let cp = campo();
+        let on = t2.visto.0;
+        u.ret(cp, 9.0, Cor(BR, if on { 0.1 } else if cp.tem(u.mouse) { 0.09 } else { 0.065 }));
+        if on { u.borda(cp.dentro(-2.0), 11.0, Cor(acento(), 0.28), 2.5); u.borda(cp, 9.0, Cor(acento(), 0.95), 1.2); } else { u.borda(cp, 9.0, Cor(BR, 0.1), 1.0); }
+        u.ico(cp.x + 17.0, cp.y + 16.0, 14.0, ic::LUPA, Cor(BR, if on { 0.85 } else { 0.5 }));
+        let ar = r(cp.x + 32.0, cp.y, cp.w - 62.0, cp.h);
+        let lt = u.larg(&t2.busca, 12.5, 500);
+        if t2.busca.is_empty() { u.txt(ar, "Buscar processo", 12.5, 500, Cor(BR, 0.42), Al::E); } else {
+            u.recortar(ar);
+            let fora = (lt + 4.0 - ar.w).max(0.0); // texto comprido: mostra o fim, onde se digita
+            u.txt(r(ar.x - fora, ar.y, lt + 20.0, ar.h), &t2.busca, 12.5, 500, Cor(BR, 0.96), Al::E);
+            u.soltar();
+            let k = limpa(); if k.tem(u.mouse) { u.bola(k.x + 10.0, k.y + 10.0, 9.0, Cor(BR, 0.14)); }
+            u.ico(k.x + 10.0, k.y + 10.0, 10.0, ic::XIS, Cor(BR, 0.7));
+        }
+        if t2.visto.1 { u.ret(r(ar.x + lt.min(ar.w - 4.0) + 1.0, cp.y + 8.0, 1.6, 16.0), 0.8, Cor(acento(), 1.0)); }
         let l = (L - 86.0) / 4.0;
         for (k, (n, co)) in [("Processador", 0x0a84ff), ("Memória", 0x30d158), ("Disco", 0xff9f0a), ("Rede", 0xbf5af2)].into_iter().enumerate() { grafico(u, r(28.0 + k as f32 * (l + 10.0), 74.0, l, 128.0), n, &t2.txt[k], &t2.hist[k], k < 2, co); }
         for (k, (x, l, n)) in COLS.into_iter().enumerate() { let s = k as u8 == t2.ordem; u.txt(r(x, TOPO - 30.0, l, 24.0), n, 11.0, 600, if s { Cor(acento(), 1.0) } else { Cor(BR, 0.5) }, if k == 0 { Al::E } else { Al::D }); }
         u.txt(r(690.0, TOPO - 30.0, 50.0, 24.0), "Qtd.", 11.0, 600, Cor(BR, 0.5), Al::D);
         u.recortar(r(20.0, TOPO, L - 40.0, ALT));
-        if t2.g.is_empty() { u.txt(r(28.0, TOPO, L - 56.0, 80.0), "Lendo os processos...", 13.0, 500, Cor(BR, 0.5), Al::C); }
+        if t2.g.is_empty() { u.txt(r(28.0, TOPO, L - 56.0, 80.0), "Lendo os processos...", 13.0, 500, Cor(BR, 0.5), Al::C); } else if t2.vis.is_empty() { u.txt(r(28.0, TOPO, L - 56.0, 80.0), "Nenhum processo com esse nome", 13.0, 500, Cor(BR, 0.5), Al::C); }
         for k in ini..(ini + (ALT / LIN) as usize + 2).min(t2.vis.len()) {
             let g = &t2.g[t2.vis[k]];
             let y = TOPO + k as f32 * LIN - t2.rol.v;
@@ -176,17 +196,20 @@ pub fn entrada(c: &mut Casca, e: Ent, p: (f32, f32)) {
     let x = r(22.0, 22.0, 24.0, 24.0);
     match e {
         Ent::Move => if let Some(a) = t.arr { let q = cursor(); let (w, h) = (t.f.w, t.f.a); t.f.por(q.0 - a.0, q.1 - a.1, w, h); },
-        Ent::Baixa(Bt::E) => { if b_fim().tem(p) || b_win().tem(p) { t.tq.apertar(); } if p.1 < 70.0 && !x.tem(p) && p.0 < L - 270.0 { let q = cursor(); t.arr = Some((q.0 - t.f.x, q.1 - t.f.y)); } }
+        Ent::Baixa(Bt::E) => { win::focar(t.f.h); t.no_campo = campo().tem(p); t.pisca = Instant::now(); t.f.suja = true; if t.no_campo { return; } if b_fim().tem(p) || b_win().tem(p) { t.tq.apertar(); } if p.1 < 70.0 && !x.tem(p) && p.0 < L - 270.0 { let q = cursor(); t.arr = Some((q.0 - t.f.x, q.1 - t.f.y)); } }
         Ent::Sobe(Bt::E) => {
             t.tq.soltar();
             if t.arr.take().is_some() { return; }
+            if !t.busca.is_empty() && limpa().tem(p) { t.busca.clear(); t.rol.alvo = 0.0; t.filtrar(); return; }
             if x.tem(p) { c.tar = None; return; }
             if b_fim().tem(p) { t.encerrar(); } else if b_win().tem(p) { acoes::abrir("taskmgr.exe", ""); }
             else if p.1 >= TOPO - 30.0 && p.1 < TOPO { if let Some(k) = COLS.iter().position(|q| p.0 >= q.0 - 12.0 && p.0 < q.0 + q.1) { t.ordem = k as u8; t.filtrar(); } }
             else if p.1 >= TOPO && p.1 < TOPO + ALT { if let Some(k) = t.vis.get(((p.1 - TOPO + t.rol.v) / LIN) as usize) { let n = t.g[*k].nome.to_lowercase(); t.sel = if t.sel.as_ref() == Some(&n) { None } else { Some(n) }; } }
         }
         Ent::Roda(d) => { let f = t.fim(); t.rol.alvo = (t.rol.alvo - d * 108.0).clamp(0.0, f); }
-        Ent::Letra(x) => { if x == '\u{8}' { t.busca.pop(); } else if !x.is_control() { t.busca.push(x); } else { return; } t.rol.alvo = 0.0; t.filtrar(); }
+        // digitar vale em qualquer lugar da janela: o texto vai para a busca
+        Ent::Letra(x) => { match x { '\u{8}' => { t.busca.pop(); } '\u{7f}' => { let s = t.busca.trim_end(); t.busca = s.rfind(' ').map_or(String::new(), |k| s[..=k].to_string()); } x if !x.is_control() && t.busca.chars().count() < 60 => t.busca.push(x), _ => return } t.no_campo = true; t.pisca = Instant::now(); t.rol.alvo = 0.0; t.filtrar(); }
+        Ent::Tecla(0x1b) if !t.busca.is_empty() => { t.busca.clear(); t.rol.alvo = 0.0; t.filtrar(); }
         Ent::Tecla(0x1b) | Ent::Fecha => c.tar = None,
         Ent::Tecla(0x2e) => t.encerrar(),
         _ => {}

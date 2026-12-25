@@ -46,6 +46,7 @@ pub fn abrir() {
         s().unwrap().pintar(h);
         let _ = ShowWindow(h, SW_SHOW);
         let _ = SetForegroundWindow(h);
+        crate::espera::mostrou("leque");
         SetTimer(Some(h), 1, 10, None);
         let mut m = MSG::default();
         while GetMessageW(&mut m, None, 0, 0).as_bool() { DispatchMessageW(&m); }

@@ -32,6 +32,9 @@ static CLARO: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new
 pub fn acento() -> u32 { ACENTO.load(std::sync::atomic::Ordering::Relaxed) }
 /// O que a pessoa escolheu para tudo que e desenhado: paineis, letra e ritmo das animacoes.
 #[derive(Clone)] pub struct Estilo { pub painel: Option<u32>, pub borda: Option<u32>, pub opac: Option<f32>, pub canto: f32, pub barra_txt: Option<u32>, pub ilha_txt: Option<u32>, pub fonte: String, pub letra: f32 }
+/// "Tirar a transparencia de tudo": barra, dock, ilha e paineis ficam lisos.
+pub static SOLIDO: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub fn solido() -> bool { SOLIDO.load(std::sync::atomic::Ordering::Relaxed) }
 static ESTILO: std::sync::RwLock<Estilo> = std::sync::RwLock::new(Estilo { painel: None, borda: None, opac: None, canto: 1.0, barra_txt: None, ilha_txt: None, fonte: String::new(), letra: 1.0 });
 static FONTE_VEZ: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 pub fn estilo() -> Estilo { ESTILO.read().unwrap().clone() }
@@ -86,7 +89,25 @@ static INTER: [&[u8]; 4] = [include_bytes!("../res/Inter-Regular.otf"), include_
 static ICONES: &[u8] = include_bytes!("../res/icones.ttf");
 
 impl Ui {
-    pub fn novo() -> Result<Ui> {
+    pub fn novo() -> Result<Ui> { if let Some(u) = crate::espera::tirar_ui() { return Ok(u); } Ui::do_zero() }
+    /// Desenha uma coisinha escondida: o Windows ja deixa carregadas as fontes e a parte da placa de video.
+    pub fn aquecer(mut self) -> Ui {
+        unsafe {
+            use windows::Win32::Graphics::Gdi::*;
+            let dc = CreateCompatibleDC(None);
+            let mut p = std::ptr::null_mut();
+            let bi = BITMAPINFO { bmiHeader: BITMAPINFOHEADER { biSize: size_of::<BITMAPINFOHEADER>() as u32, biWidth: 64, biHeight: -32, biPlanes: 1, biBitCount: 32, ..Default::default() }, ..Default::default() };
+            if let Ok(b) = CreateDIBSection(Some(dc), &bi, DIB_RGB_COLORS, &mut p, None, 0) {
+                let v = SelectObject(dc, b.into());
+                if self.comecar_em(dc, 64, 32, 96.0).is_ok() { for q in [400, 500, 600, 700] { self.txt(r(0.0, 0.0, 64.0, 32.0), "Aa", 13.0, q, Cor(BR, 1.0), Al::E); } self.ico(20.0, 16.0, 14.0, crate::ic::LUPA, Cor(BR, 1.0)); self.degrade(r(0.0, 0.0, 30.0, 30.0), 8.0, Cor(1, 1.0), Cor(BR, 1.0), true); self.acabar(); }
+                SelectObject(dc, v); let _ = DeleteObject(b.into());
+            }
+            let _ = DeleteDC(dc);
+        }
+        self.rt = None; self.dc = None; self.pincel = None; self.hw = None; self.imagens.clear(); self.animando = false;
+        self
+    }
+    fn do_zero() -> Result<Ui> {
         unsafe {
             let d2: ID2D1Factory = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?;
             let dw: IDWriteFactory5 = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?;
