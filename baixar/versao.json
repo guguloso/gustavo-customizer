@@ -1,11 +1,10 @@
 {
- "versao": "5.8.3",
- "sha256": "768e12470c53ea6b3690b05f30dd981de1e5afdafc079b1050be2d8f15cbfad6",
- "tamanho": 7125504,
+ "versao": "5.8.5",
+ "sha256": "164313b30ee866ca87f6088906278428126f562f7309e4e5c36ac78bcfa2854b",
+ "tamanho": 7101440,
  "novidades": [
-  "Apps minimizados sempre voltam pelo dock",
-  "Alt + Tab do app funciona em tela cheia, sem o do Windows abrir junto",
-  "A barra e o botão Iniciar do Windows não aparecem mais por cima",
-  "A tecla Windows sozinha não tira você do jogo (dá para desligar)"
+  "Avisos de gravação, clipe e print com animação nova, na cor do seu tema",
+  "O papel de parede não fica mais preso gastando processador",
+  "Atualizar não deixa mais um teste dos clipes travado"
  ]
 }

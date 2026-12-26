@@ -70,7 +70,7 @@ fn main() {
     if !pagina && arg.first().is_some_and(|a| a == "--fundo") { return fundo::abrir(); }
     if !pagina && arg.first().is_some_and(|a| a == "--acao") { return fundo::pedir(arg.get(1).map_or("", |s| s)); }
     if !pagina && arg.first().is_some_and(|a| a == "--painel") { return painel::abrir(); }
-    if !pagina && arg.first().is_some_and(|a| a == "--clipe-aviso") { return painel::aviso(arg.get(1).map_or("", |s| s), arg.get(2).map_or("", |s| s)); }
+    if !pagina && arg.first().is_some_and(|a| a == "--clipe-aviso") { return painel::aviso(arg.get(1).map_or("", |s| s), arg.get(2).map_or("", |s| s), arg.get(3).map(|s| s.as_str())); }
     if !pagina && arg.first().is_some_and(|a| a == "--clipes") { return if arg.get(1).is_some_and(|a| a == "prova") { clipador::fazer_prova() } else { clipador::abrir() }; }
     if !pagina && arg.first().is_some_and(|a| a == "--print") { return captura::abrir(arg.get(1).map_or("area", |s| s)); }
     if !pagina && arg.first().is_some_and(|a| a == "--gravar") { return if arg.get(1).is_some_and(|a| a == "area") { if !gravador::parar_aberta() { captura::abrir("gravar"); } } else { gravador::tela() }; }

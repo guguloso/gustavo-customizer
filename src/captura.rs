@@ -418,9 +418,9 @@ pub fn avisar(s: String, foto: Option<Foto>) {
     let ac = crate::paginas::cor_atual();
     let k = |titulo: &str, texto: &str| Cartao { cor: ac, ico: ic::IMAGEM, titulo: titulo.into(), texto: texto.into(), foto: None, arq: None, amostra: None, seg: 4.0 };
     if let Some(e) = s.strip_prefix("erro:") { return cartao(Cartao { cor: 0xff9f0a, ico: ic::WARNING, ..k("Não gravou", e) }); }
-    if s.ends_with(".mp4") { return cartao(Cartao { cor: 0xff3b4e, ico: ic::PLAY, foto: quadro_do(std::path::Path::new(&s)), arq: Some(s), ..k("Vídeo salvo", "Clique para abrir") }); }
+    if s.ends_with(".mp4") { return cartao(Cartao { ico: ic::PLAY, foto: quadro_do(std::path::Path::new(&s)), arq: Some(s), ..k("Gravação salva", "") }); }
     if let Some(c) = s.strip_prefix('#').and_then(|h| u32::from_str_radix(h, 16).ok()) { return cartao(Cartao { cor: c, amostra: Some(c), ..k(&s, "Cor copiada") }); }
-    if s.is_empty() { cartao(Cartao { foto, ..k("Print copiado", "Cole com Ctrl + V") }) } else { cartao(Cartao { foto, arq: Some(s), ..k("Print salvo", "Já copiado. Clique para abrir") }) }
+    if s.is_empty() { cartao(Cartao { foto, ..k("Print copiado", "") }) } else { cartao(Cartao { foto, arq: Some(s), ..k("Print salvo", "") }) }
 }
 /// Um quadro do comeco do video, para o aviso mostrar o que foi gravado.
-fn quadro_do(p: &std::path::Path) -> Option<crate::win::Foto> { unsafe { let _ = windows::Win32::Media::MediaFoundation::MFStartup(windows::Win32::Media::MediaFoundation::MF_VERSION, 0); } let r = crate::video::Leitor::novo(p).ok()?; r.ir(r.dur * 0.3); let (_, s) = r.proximo()?; let q = r.quadro(&s, 320, 180)?; Some(crate::win::Foto { px: q.px.into(), w: 320, h: 180 }) }
+pub fn quadro_do(p: &std::path::Path) -> Option<crate::win::Foto> { unsafe { let _ = windows::Win32::Media::MediaFoundation::MFStartup(windows::Win32::Media::MediaFoundation::MF_VERSION, 0); } let r = crate::video::Leitor::novo(p).ok()?; r.ir(r.dur * 0.3); let (_, s) = r.proximo()?; let q = r.quadro(&s, 320, 180)?; Some(crate::win::Foto { px: q.px.into(), w: 320, h: 180 }) }

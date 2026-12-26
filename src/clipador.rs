@@ -634,7 +634,7 @@ fn salvar(c: Value, seg: f64) {
         let r = mp4::salvar(&arq, f, &v, &s, ag - seg, fps);
         SALVANDO.store(0, Relaxed);
         match r {
-            Ok(t) => { let mb = std::fs::metadata(&arq).map_or(0, |m| m.len()) as f64; anotar(&format!("clipe de {t:.1} s, {:.0} MB, {:.0} Mb/s de verdade, em {:.0} ms: {}", mb / 1048576.0, mb * 8.0 / 1e6 / t.max(0.1), (agora() - ag) * 1000.0 - 180.0, arq.display())); if c["gr_bip"] != false { toque(true); } recado(true, &format!("Clipe salvo\n{t:.0} s de {nome}")); }
+            Ok(t) => { let mb = std::fs::metadata(&arq).map_or(0, |m| m.len()) as f64; anotar(&format!("clipe de {t:.1} s, {:.0} MB, {:.0} Mb/s de verdade, em {:.0} ms: {}", mb / 1048576.0, mb * 8.0 / 1e6 / t.max(0.1), (agora() - ag) * 1000.0 - 180.0, arq.display())); if c["gr_bip"] != false { toque(true); } crate::fundo::eu(&["--clipe-aviso", "bom", &format!("Clipe salvo\n{t:.0} s de {nome}"), &arq.to_string_lossy()]); }
             Err(e) => { anotar(&format!("clipe nao salvou: {e}")); let _ = std::fs::remove_file(&arq); toque(false); recado(false, "O clipe não salvou\nVeja se há espaço no disco"); }
         }
     });
@@ -754,7 +754,7 @@ pub fn fazer_prova() {
     let r = provar();
     anotar(&match &r { Ok(s) => format!("prova {}: {s}", env!("CARGO_PKG_VERSION")), Err(e) => format!("prova {} falhou: {e}", env!("CARGO_PKG_VERSION")) });
     if let Ok(s) = &r { g(json!({"versao": env!("CARGO_PKG_VERSION"), "melhorias": 0, "ok": true, "texto": s.split(':').next().unwrap_or("")})); } // se uma melhoria derrubar o programa, o basico continua valendo
-    let m = if r.as_ref().is_ok_and(|s| !s.contains("pelo processador")) { escolher() } else { 0 };
+    let m = 0;  // sem medir a taxa: na RX 580 a medida deixava linhas presas
     g(json!({"versao": env!("CARGO_PKG_VERSION"), "melhorias": m, "cpu": r.as_ref().is_ok_and(|s| s.contains("pelo processador")), "ligou": ligou(), "telas": monitores(), "ok": r.is_ok(), "texto": match r { Ok(s) => s.split(':').next().unwrap_or("").to_string(), Err(e) => e }}));
 }
 /// Confere o codificador com quadros inventados, sem olhar a tela: serve para saber se este PC da conta.
@@ -797,62 +797,4 @@ fn provar2(cpu: bool) -> Result<String, String> {
         let _ = std::fs::remove_file(&arq);
         Ok(format!("{}: {} de {n} quadros em {g:.0} ms, {} inteiros, {} blocos de som, arquivo de {d:.2} s com {ab} quadros", cod.nome, l.len(), l.iter().filter(|p| p.chave).count(), s.len()))
     }
-}
-/// Mede a taxa que a placa entrega de verdade, so com os ajustes que ela sempre aceitou.
-/// Nivel, QP minimo e capricho ficam de fora: na RX 580 a primeira prova com eles deixou o codificador preso ate reiniciar o PC.
-pub fn escolher() -> u32 {
-    let n: Vec<String> = [15_000_000u32, 40_000_000, 80_000_000].iter().map(|t| match medir(0, *t) { Ok(m) => format!("{} pedidos dao {:.0} Mb/s, {:.1} dB", t / 1_000_000, m.0, m.1), Err(e) => format!("{}: {e}", t / 1_000_000) }).collect();
-    anotar(&format!("taxa: {}", n.join("; ")));
-    0
-}
-/// Numa linha separada e com prazo: um ajuste que o driver nao aceita pode prender a chamada para sempre.
-fn medir(m: u32, taxa: u32) -> Result<(f64, f64), String> { let (t, r) = std::sync::mpsc::channel(); std::thread::spawn(move || unsafe { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); let _ = t.send(medir2(m, taxa)); }); r.recv_timeout(Duration::from_secs(9)).unwrap_or(Err("travou".into())) }
-unsafe fn medir2(m: u32, taxa: u32) -> Result<(f64, f64), String> {
-    let er = |e: windows::core::Error| e.message();
-    let (w, h, fps) = (1280u32, 720u32, 60u32);
-    let p = Placa::da_tela().map_err(er)?;
-    let mut x = 0x2545f491u32;
-    let grao: Vec<u8> = (0..1024 * 1024).map(|_| { x ^= x << 13; x ^= x >> 17; x ^= x << 5; (x >> 24) as u8 }).collect();
-    let mut ts = vec![];
-    for k in 0..6usize {
-        let mut b = vec![0u8; (w * h * 4) as usize];
-        for y in 0..h as usize { for c in 0..w as usize {
-            let u = c + k * 6;
-            let v = 128.0 + 60.0 * ((u as f32 * 0.021).sin() * (y as f32 * 0.017).cos()) + if (u / 40 + y / 40) % 2 == 0 { 22.0 } else { -22.0 } + (grao[(y / 2 % 1024) * 1024 + u / 2 % 1024] as f32 - 128.0) * 0.22;
-            let v = v.clamp(16.0, 239.0) as u8; let i = (y * w as usize + c) * 4;
-            b[i] = v; b[i + 1] = v; b[i + 2] = v; b[i + 3] = 255;
-        } }
-        let t = p.tex(w, h, DXGI_FORMAT_B8G8R8A8_UNORM, D3D11_USAGE_DEFAULT, D3D11_BIND_RENDER_TARGET.0 | D3D11_BIND_SHADER_RESOURCE.0, 0, 0).map_err(er)?;
-        p.c.UpdateSubresource(&t, 0, None, b.as_ptr() as *const _, w * 4, 0);
-        let c = Troca::nova(&p, &t, RECT { left: 0, top: 0, right: w as i32, bottom: h as i32 }, w, h, fps).map_err(er)?;
-        ts.push((b, t, c));
-    }
-    let mut cod = Cod::novo(&p, w, h, fps, taxa, true, Some(m), false)?;
-    let (mut l, i, mut n) = (vec![], agora(), 0u32);
-    while n < 90 && agora() - i < 2.5 {
-        cod.colher(&mut |p| l.push(p)).map_err(er)?;
-        if !cod.cabe() || cod.dentro >= 10 { std::thread::sleep(Duration::from_millis(1)); continue; }
-        let k = n as usize % ts.len();
-        let y = ts[k].2.fazer(&p).map_err(er)?;
-        cod.entra(&p, &y, h, n as f64 / fps as f64, 1.0 / fps as f64).map_err(er)?;
-        n += 1;
-    }
-    for _ in 0..80 { if l.len() >= n as usize { break; } std::thread::sleep(Duration::from_millis(5)); cod.colher(&mut |p| l.push(p)).map_err(er)?; }
-    if n < 90 || l.len() < 85 || cod.sps.is_empty() { return Err(format!("{} de {n} quadros", l.len())); }
-    let mb = l.iter().map(|p| p.d.len()).sum::<usize>() as f64 * 8.0 / 1e6 / (l.len() as f64 / fps as f64);
-    let arq = std::env::temp_dir().join("gustavo-prova2.mp4");
-    mp4::salvar(&arq, mp4::ficha_video(w, h, &cod.sps, &cod.pps), &l, &[], 0.0, fps as f64).map_err(|e| e.to_string())?;
-    let le = crate::video::Leitor::novo(&arq).map_err(er)?;
-    let (mut e, mut c) = (0f64, 0u32);
-    while let Some((t, s)) = le.proximo() {
-        let k = (t * fps as f64).round() as i64;
-        if k < 20 || k % 7 != 0 { continue; }
-        let Some(q) = le.quadro(&s, w as usize, h as usize) else { continue };
-        let o = &ts[k as usize % ts.len()].0;
-        for i in (1..o.len().min(q.px.len())).step_by(52) { let d = o[i] as f64 - q.px[i] as f64; e += d * d; c += 1; }
-        if k > 84 { break; }
-    }
-    let _ = std::fs::remove_file(&arq);
-    if c == 0 { return Err("nao deu para ler de volta".into()); }
-    Ok((mb, 10.0 * (65025.0 / (e / c as f64).max(0.01)).log10()))
 }

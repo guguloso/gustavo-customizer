@@ -570,6 +570,7 @@ fn motor_video() -> bool {
         let (mut troca, mut falta_parado) = (std::time::Instant::now(), false);
         let mut abriu: Option<std::time::Instant> = None; // ainda esperando o tocador responder
         let mut ver: Option<std::time::Instant> = None; // falta conferir se apareceu
+        let (mut volta_em, mut demoras, mut erros): (Option<std::time::Instant>, u32, u32) = (None, 0, 0); // quando tentar de novo o tocador da placa
         let mut m = MSG::default();
         loop {
             while PeekMessageW(&mut m, None, 0, 0, PM_REMOVE).as_bool() { DispatchMessageW(&m); }
@@ -577,7 +578,8 @@ fn motor_video() -> bool {
             if volta % 2 == 0 {
                 let q = std::fs::metadata(dados().join("papel.json")).and_then(|m| m.modified()).ok();
                 let mudou_tela = !ts.is_empty() && { let v = telas(); v.len() != ts.len() || v.iter().zip(&ts).any(|(a, b)| *a != b.q) };
-                let caiu = !ts.is_empty() && !IsWindow(Some(ts[0].h)).as_bool(); // o Explorer reiniciou e levou a janela junto
+                let mut caiu = !ts.is_empty() && !IsWindow(Some(ts[0].h)).as_bool(); // o Explorer reiniciou e levou a janela junto
+                if !parado_ && !livre && volta_em.is_some_and(|t| t <= std::time::Instant::now()) { volta_em = None; if !ts.is_empty() { anotar("voltando para a placa de video"); caiu = true; } }
                 let h = regras::hora();
                 if h != cfg_h { cfg_h = h; cfg = regras::ler(); for (i, t) in ts.iter().enumerate() { afinar(t, i, &cfg, acs.get(i).copied().unwrap_or(Ac::Nada)); } }
                 if q != lido || mudou_tela || caiu {
@@ -588,6 +590,7 @@ fn motor_video() -> bool {
                     let novo = e["arq"].as_str().unwrap_or("").to_string();
                     if (novo != arq || mudou_tela || caiu) && !livre {
                         let mudou = novo != arq;
+                        if mudou { (demoras, erros) = (0, 0); volta_em = None; }
                         for t in ts.drain(..) { if mudou && !caiu { guardar_velha(t); } else { if let Some(p) = &t.tocador { let _ = p.Shutdown(); } let _ = DestroyWindow(t.h); } }
                         arq = novo;
                         VEZ.fetch_add(1, Relaxed);
@@ -618,17 +621,27 @@ fn motor_video() -> bool {
                 }
             }
             let mut av = AVISO.swap(0, Relaxed);
+            #[cfg(feature = "teste")] if matches!(av, 1 | 3) && std::fs::remove_file(dados().join("finge_lento")).is_ok() { av = 0; }
             // o antigo so sai quando o novo ja tem imagem
             if tem_velhas() && (ver.is_some_and(|t| t.elapsed().as_millis() > 250) || PINTOU.load(Relaxed) && abriu.is_none() || troca.elapsed().as_secs() > 6) { limpar_velhas(); }
             if falta_parado && ver.is_some_and(|t| t.elapsed().as_millis() > 1200) { falta_parado = false; if !crate::camada::modo() { let a = arq.clone(); std::thread::spawn(move || { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); if atual() != a { return; } let d = dados().join("papel-parado.bmp"); if parado(Path::new(&a), &d, GetSystemMetrics(SM_CXSCREEN) as usize, GetSystemMetrics(SM_CYSCREEN) as usize).is_ok() && atual() == a { let _ = por_no_windows(&d); } }); } }
             if av == 1 { abriu = None; ver = Some(std::time::Instant::now()); }
             if av == 0 && !parado_ && ver.is_some_and(|t| t.elapsed().as_millis() > 2500) { ver = None; if ts.first().is_some_and(|t| preto(&t.q)) { anotar("tela preta: mudando de caminho"); if atual() == arq { gravar("simples", json!(true)); } lido = std::fs::metadata(dados().join("papel.json")).and_then(|m| m.modified()).ok(); av = 3; } }
-            if av == 0 && abriu.is_some_and(|t| t.elapsed().as_secs() > 5) { anotar("o tocador nao respondeu"); av = 3; }
+            if av == 0 && abriu.is_some_and(|t| t.elapsed().as_secs() > 15) {
+                anotar("o tocador nao respondeu");
+                av = 3;
+                // foi demora, nao recusa: o plano B usa o processador e nao pode virar definitivo
+                volta_em = Some(std::time::Instant::now() + std::time::Duration::from_secs((30u64 << demoras.min(5)).min(900)));
+                demoras += 1;
+            }
+            if av == 1 { demoras = 0; volta_em = None; }
             match av {
                 2 => for (i, t) in ts.iter().enumerate() { if let Some(p) = &t.tocador { let _ = p.SetPosition(&GUID::zeroed(), &windows::Win32::System::Com::StructuredStorage::PROPVARIANT::from(0i64)); if acs.get(i).is_none_or(|a| *a < Ac::Pausar) { let _ = p.Play(); } } },
                 1 => for (i, t) in ts.iter().enumerate() { let a = acs.get(i).copied().unwrap_or(Ac::Nada); afinar(t, i, &cfg, a); if let Some(p) = &t.tocador { if a < Ac::Pausar { let _ = p.Play(); } } },
                 3 if abriu.is_some() || ts.iter().any(|t| t.tocador.is_some()) => { // passa para o plano B
                     abriu = None;
+                    // um erro pode ser passageiro (a placa reiniciou, o PC acordou): tenta mais duas vezes e so entao desiste
+                    if volta_em.is_none() && erros < 2 && estado()["simples"] != true { volta_em = Some(std::time::Instant::now() + std::time::Duration::from_secs([120, 900][erros as usize])); erros += 1; }
                     for t in ts.iter_mut() { if let Some(p) = t.tocador.take() { let _ = p.Shutdown(); } }
                     PARADO.store(parado_, Relaxed);
                     na_mao(arq.clone(), ts.iter().map(|t| (t.h.0 as isize, t.q.right - t.q.left, t.q.bottom - t.q.top)).collect(), VEZ.load(Relaxed));
@@ -694,13 +707,17 @@ fn na_mao(arq: String, ts: Vec<(isize, i32, i32)>, vez: u32) {
     std::thread::spawn(move || unsafe {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
         let l = match Leitor::novo(Path::new(&arq)) { Ok(l) => l, Err(e) => { anotar(&format!("nem na mao: {}", e.message())); AVISO.store(3, Relaxed); return; } };
+        let _ = windows::Win32::System::Threading::SetThreadPriority(windows::Win32::System::Threading::GetCurrentThread(), windows::Win32::System::Threading::THREAD_PRIORITY_BELOW_NORMAL);
         let vale = || VEZ.load(Relaxed) == vez;
         let mut t0 = crate::som::agora();
+        let mut feito = f64::MIN; // aqui e tudo no processador: 30 quadros por segundo bastam
         while vale() {
             if PARADO.load(Relaxed) { let q = crate::som::agora(); while vale() && PARADO.load(Relaxed) { std::thread::sleep(std::time::Duration::from_millis(100)); } t0 += crate::som::agora() - q; }
             let Some((t, s)) = l.proximo() else { if crate::som::agora() - t0 < 0.2 { std::thread::sleep(std::time::Duration::from_secs(1)); } l.ir(0.0); t0 = crate::som::agora(); continue };
             let falta = t - (crate::som::agora() - t0);
-            if falta < -0.25 { t0 -= falta; } else if falta < -0.05 { continue; }
+            if falta < -0.25 { t0 -= falta; } else if falta < -0.05 { std::thread::sleep(std::time::Duration::from_millis(1)); continue; }
+            if t > feito && t - feito < 0.031 { continue; }
+            feito = t;
             if falta > 0.0 { std::thread::sleep(std::time::Duration::from_secs_f64(falta.min(0.5))); }
             let mut ult: Option<crate::video::Quadro> = None;
             for (h, w, a) in &ts {

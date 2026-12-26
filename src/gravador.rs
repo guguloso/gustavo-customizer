@@ -389,8 +389,7 @@ impl Pil {
             self.comecou = true;
             if !self.pilula { // nada na tela enquanto grava: o tempo e o parar ficam no painel de captura
                 unsafe { let _ = ShowWindow(h, SW_HIDE); }
-                let t = |k: &str| crate::fundo::nome(crate::fundo::tecla(&self.cf, k));
-                if self.cf["print_aviso"] != false { crate::fundo::eu(&["--clipe-aviso", "grava", &format!("Gravando\n{} para ver o tempo ou parar", t("faz:painel"))]); }
+                if self.cf["print_aviso"] != false { crate::fundo::eu(&["--clipe-aviso", "grava", "A gravação foi iniciada"]); }
             }
             let (f, q, c) = (self.feito.clone(), self.q, self.cf.clone());
             let hh = h.0 as isize;

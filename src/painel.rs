@@ -261,80 +261,96 @@ pub fn abrir() {
         match s.fecha { Some(B::Gravar) => crate::fundo::eu(&["--gravar"]), Some(B::Clipe) => clipador::clipar(), Some(B::Print) => crate::fundo::eu(&["--print", "area"]), Some(B::Galeria) => crate::fundo::eu(&["--pagina", "galeria"]), Some(B::Mais) => crate::fundo::eu(&["--pagina", "galeria_ajustes"]), _ => {} }
     }
 }
-/// `--clipe-aviso bom|ruim|grava texto`: um cartao curto no canto, por cima do jogo.
-pub fn aviso(tipo: &str, t: &str) {
+/// `--clipe-aviso bom|ruim|grava texto [video]`: um aviso curto no canto, por cima do jogo.
+pub fn aviso(tipo: &str, t: &str, video: Option<&str>) {
     let (a, b) = t.split_once('\n').unwrap_or((t, ""));
-    let (cor, i) = match tipo { "bom" => (acento_cfg(), ic::FILME), "grava" => (VERM, ic::FILMADORA), _ => (0xff9f0a, ic::WARNING) };
-    cartao(Cartao { cor, ico: i, titulo: a.into(), texto: b.into(), foto: None, arq: None, amostra: None, seg: if tipo == "grava" { 2.4 } else { 3.2 } });
+    let (cor, i) = match tipo { "bom" => (crate::paginas::cor_atual(), ic::FILME), "grava" => (crate::paginas::cor_atual(), REPLAY), _ => (0xff9f0a, ic::WARNING) };
+    let foto = video.and_then(|v| crate::captura::quadro_do(std::path::Path::new(v)));
+    cartao(Cartao { cor, ico: i, titulo: a.into(), texto: b.into(), foto, arq: video.map(|v| v.into()), amostra: None, seg: if tipo == "grava" { 2.8 } else { 3.6 } });
 }
-fn acento_cfg() -> u32 { crate::paginas::cor_atual() }
+/// Em vez de um icone da fonte, o desenho do replay.
+pub const REPLAY: char = '\0';
 pub struct Cartao { pub cor: u32, pub ico: char, pub titulo: String, pub texto: String, pub foto: Option<Foto>, pub arq: Option<String>, pub amostra: Option<u32>, pub seg: f32 }
-/// Entra pelo canto direito, com um filete de cor. Clicar abre o arquivo; o botao direito mostra na pasta.
+/// Tempos da entrada e da saida, em segundos: a faixa de cor corre na frente, o painel escuro cobre ela e o texto acende.
+const COR_ENTRA: (f32, f32) = (0.0, 0.30);
+const PAINEL_ENTRA: (f32, f32) = (0.17, 0.42);
+const TEXTO_ENTRA: (f32, f32) = (0.40, 0.28);
+const TEXTO_SAI: (f32, f32) = (0.0, 0.14);
+const PAINEL_SAI: (f32, f32) = (0.08, 0.28);
+const COR_SAI: (f32, f32) = (0.24, 0.26);
+const FIM_ENTRA: f32 = 0.70;
+const FIM_SAI: f32 = 0.52;
+fn trecho(t: f32, q: (f32, f32)) -> f32 { ((t - q.0) / q.1).clamp(0.0, 1.0) }
+fn chega(v: f32) -> f32 { 1.0 - (1.0 - v).powi(4) }
+fn parte(v: f32) -> f32 { v * v * v }
+/// Encostado na borda direita da tela. Clicar abre o arquivo; o botao direito mostra na pasta.
 pub fn cartao(k: Cartao) {
     unsafe {
-        // um por vez: o novo toma o lugar do que estiver na tela
-        if let Ok(h) = FindWindowW(w!("VisualCleanCasca"), w!("AvisoCaptura")) { if !h.is_invalid() { let _ = PostMessageW(Some(h), WM_CLOSE, WPARAM(0), LPARAM(0)); } }
+        // um por vez: o que esta na tela sai antes de o novo entrar
+        if let Ok(h) = FindWindowW(w!("VisualCleanCasca"), w!("AvisoCaptura")) { if !h.is_invalid() { let _ = PostMessageW(Some(h), WM_CLOSE, WPARAM(0), LPARAM(0)); std::thread::sleep(Duration::from_millis(330)); } }
         comecar();
         let Ok(mut ui) = Ui::novo() else { return };
         let mut f = Folha::nova("AvisoCaptura", false);
+        const A: f32 = 84.0;
+        const FITA: f32 = 5.0;
         let mini = k.foto.is_some() || k.amostra.is_some();
-        let lado = if mini { 128.0 } else { 64.0 };
-        let l = (ui.larg(&k.titulo, 14.5, 700).max(ui.larg(&k.texto, 12.5, 500)).clamp(150.0, 330.0) + lado + 40.0).max(290.0);
+        let lado = FITA + if mini { 132.0 } else { 78.0 };
+        let l = (ui.larg(&k.titulo, 15.0, 600).max(ui.larg(&k.texto, 12.5, 500)).clamp(120.0, 340.0) + lado + 34.0).max(300.0).ceil();
         let e = f.esc();
         let q = crate::captura::monitor_do_rato();
-        let (pw, ph) = (((l + 28.0) * e) as i32, (104.0 * e) as i32);
+        let (pw, ph) = ((l * e) as i32, (A * e) as i32);
         fora_do_video(f.h);
-        let mut x = Fis::nova(1.0, 260.0, 30.0); x.alvo = 0.0;
-        f.por(q.right - pw, q.top + (50.0 * e) as i32, pw, ph);
-        f.op = 0.0; f.vis = true;
+        f.por(q.right - pw, q.top + (62.0 * e) as i32, pw, ph);
+        f.op = 1.0; f.vis = true;
         let (tem, mut bf) = (k.arq.is_some(), None);
-        let (mut vivo, mut ini, mut sobre, mut antes, mut barra) = (0.0f32, Instant::now(), false, false, -1.0f32);
+        // `t`: relogio da entrada; `s`: o da saida, quando ja comecou
+        let (mut t, mut s, mut parado, mut sobre, mut antes, mut pintou) = (0.0f32, None::<f32>, 0.0f32, false, false, false);
+        let mut ini = Instant::now();
         loop {
-            for (h, e, _) in volta(true, 200) { if h != f.h.0 as isize { continue; } match e {
-                Ent::Move => sobre = true, Ent::Sai => sobre = false, Ent::Fecha => x.alvo = 1.0,
-                Ent::Sobe(b) => { if let Some(a) = &k.arq { if b == Bt::E { crate::acoes::abrir(a, ""); } else { crate::acoes::mostrar(std::path::Path::new(a)); } } x.alvo = 1.0; }
+            let quieto = pintou && t >= FIM_ENTRA && s.is_none() && sobre == antes;
+            for (h, e, _) in volta(!quieto, 60) { if h != f.h.0 as isize { continue; } match e {
+                Ent::Move => sobre = true, Ent::Sai => sobre = false, Ent::Fecha => { s.get_or_insert(0.0); }
+                Ent::Sobe(b) if s.is_none() => { if let Some(a) = &k.arq { if b == Bt::E { crate::acoes::abrir(a, ""); } else { crate::acoes::mostrar(std::path::Path::new(a)); } } s = Some(0.0); }
                 _ => {}
             } }
-            let dt = f.dt();
-            if !sobre { vivo += ini.elapsed().as_secs_f32(); } // com o mouse em cima ele espera
-            ini = Instant::now();
-            if vivo > k.seg { x.alvo = 1.0; }
-            x.passo(dt, 0.002);
-            if x.alvo > 0.5 && x.v > 0.97 { break; }
-            let v = (vivo / k.seg).min(1.0);
-            f.op = (1.0 - x.v).clamp(0.0, 1.0);
-            // a barrinha do tempo so anda de pouco em pouco: entre uma e outra, nada e redesenhado
-            if barra < 0.0 || (v - barra).abs() > 0.006 || sobre != antes {
-                let parte = (barra >= 0.0 && sobre == antes).then(|| r(0.0, 82.0, l + 28.0, 12.0));
-                barra = v; antes = sobre;
-                f.pintar_parte(&mut ui, dt, parte, |u, _, _| {
-                    u.fixo = true;
-                    let br = |a: f32| Cor(0xffffff, a);
-                    let q = r(12.0, 10.0, l, 78.0);
-                    for k in 0..7 { let k = k as f32 * 1.4; u.ret(r(q.x - k, q.y - k * 0.4, q.w + 2.0 * k, q.h + 1.5 * k), Z + k, Cor(1, 0.035)); }
-                    u.ret(q, Z, Cor(0x131317, 1.0));
-                    if sobre && tem { u.ret(q, Z, br(0.05)); }
-                    u.recortar(r(q.x, q.y, 4.0, q.h)); u.ret(r(q.x, q.y, 20.0, q.h), Z, Cor(k.cor, 1.0)); u.soltar();
-                    let mut tx = q.x + 64.0;
+            let passou = ini.elapsed().as_secs_f32(); ini = Instant::now();
+            let dt = passou.min(0.034); // um engasgo do jogo atrasa a animacao, nao pula ela
+            if let Some(v) = &mut s { *v += dt; if *v >= FIM_SAI { break; } }
+            else if t < FIM_ENTRA { if pintou { t += dt; } }
+            else if !sobre { parado += passou; if parado > k.seg { s = Some(0.0); } } // com o mouse em cima ele espera
+            if quieto && s.is_none() && sobre == antes { continue; }
+            antes = sobre;
+            let sai = s.unwrap_or(-1.0);
+            let onde = |en, sa| (1.0 - chega(trecho(t, en))).max(parte(trecho(sai, sa)));
+            let xc = (l * onde(COR_ENTRA, COR_SAI) * e).round() / e;
+            let xp = ((FITA + (l - FITA) * onde(PAINEL_ENTRA, PAINEL_SAI)) * e).round() / e;
+            let luz = chega(trecho(t, TEXTO_ENTRA)) * (1.0 - trecho(sai, TEXTO_SAI));
+            f.pintar(&mut ui, dt, |u, _, _| {
+                u.fixo = true;
+                let br = |a: f32| Cor(0xffffff, a * luz);
+                if xp > xc { u.ret(r(xc, 0.0, xp - xc, A), 0.0, Cor(k.cor, 1.0)); }
+                if xp < l { u.ret(r(xp, 0.0, l - xp, A), 0.0, Cor(if sobre && tem { 0x17171a } else { 0x060607 }, 0.9)); }
+                if luz > 0.004 {
+                    let dx = (1.0 - chega(trecho(t, TEXTO_ENTRA))) * 14.0; // o texto assenta junto com o painel
+                    u.recortar(r(xp, 0.0, (l - xp).max(0.0), A));
                     if mini {
-                        let m = r(q.x + 14.0, q.y + 10.0, 103.0, 58.0);
-                        if let Some(c) = k.amostra { u.ret(m, 5.0, Cor(if c == 0xffffff { 0xfffffe } else { c }, 1.0)); }
+                        let m = r(FITA + 13.0 + dx, 12.0, 106.0, 60.0);
+                        if let Some(c) = k.amostra { u.ret(m, 2.0, Cor(if c == 0xffffff { 0xfffffe } else { c }, luz)); }
                         if let Some(p) = &k.foto {
                             if bf.is_none() { bf = u.de_pontos(&p.px, p.w, p.h); }
-                            if let Some(b) = &bf { let s = (m.w / p.w as f32).max(m.h / p.h as f32); let (w, h) = (p.w as f32 * s, p.h as f32 * s); let t = u.tinta_foto(b, r(m.x + (m.w - w) / 2.0, m.y + (m.h - h) / 2.0, w, h), 1.0); u.ret_com(m, 5.0, t.as_ref()); }
-                            if k.ico == ic::PLAY { u.bola(m.x + m.w / 2.0, m.y + m.h / 2.0, 14.0, Cor(1, 0.6)); u.ico(m.x + m.w / 2.0 + 1.0, m.y + m.h / 2.0, 14.0, ic::PLAY, br(1.0)); }
+                            if let Some(b) = &bf { let s = (m.w / p.w as f32).max(m.h / p.h as f32); let (w, h) = (p.w as f32 * s, p.h as f32 * s); let t = u.tinta_foto(b, r(m.x + (m.w - w) / 2.0, m.y + (m.h - h) / 2.0, w, h), luz); u.ret_com(m, 2.0, t.as_ref()); }
                         }
-                        u.borda(m, 5.0, br(0.12), 1.0);
-                        tx = m.x + m.w + 14.0;
-                    } else { u.ico(q.x + 36.0, q.y + 39.0, 28.0, k.ico, Cor(k.cor, 1.0)); }
-                    let lt = q.x + q.w - tx - 12.0;
-                    if k.texto.is_empty() { u.txt(r(tx, q.y, lt, 78.0), &k.titulo, 14.5, 700, br(0.98), Al::E); } else { u.txt(r(tx, q.y + 17.0, lt, 22.0), &k.titulo, 14.5, 700, br(0.98), Al::E); u.txt(r(tx, q.y + 39.0, lt, 20.0), &k.texto, 12.5, 500, br(0.58), Al::E); }
-                    if tem || k.seg > 3.0 { let lb = (q.w - 24.0) * (1.0 - v); u.ret(r(q.x + 12.0, q.y + q.h - 5.0, lb.max(0.0), 2.0), 1.0, br(0.26)); }
-                    u.mao = tem;
-                    u.fixo = false;
-                });
-            }
-            f.andar((x.v * 46.0 * e) as i32, 0);
+                        u.borda(m, 2.0, br(0.14), 1.0);
+                    } else if k.ico == REPLAY { des_replay(u, FITA + 39.0 + dx, A / 2.0, 36.0, None, false, Cor(k.cor, luz)); }
+                    else { u.ico(FITA + 39.0 + dx, A / 2.0, 28.0, k.ico, Cor(k.cor, luz)); }
+                    let (tx, lt) = (lado + dx, l - lado - 14.0);
+                    if k.texto.is_empty() { u.txt(r(tx, 0.0, lt, A), &k.titulo, 15.0, 600, br(0.98), Al::E); } else { u.txt(r(tx, 20.0, lt, 22.0), &k.titulo, 15.0, 600, br(0.98), Al::E); u.txt(r(tx, 43.0, lt, 20.0), &k.texto, 12.5, 500, br(0.62), Al::E); }
+                    u.soltar();
+                }
+                u.mao = tem;
+                u.fixo = false;
+            });
+            pintou = true;
         }
     }
 }
