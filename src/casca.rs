@@ -431,6 +431,7 @@ impl Casca {
             self.mostrar();
         }
         let some = !self.bandeja && self.cfg.b("mostra_dock", true);
+        if some && self.volta % 3 == 0 { win::esconder_botao(); }
         if j { if some && win::barra_apareceu() { win::esconder_barra(); } return; } // o Explorador mostra a barra dele quando quer, ate por cima do jogo
         let a = win::painel_no_alto();
         if a != self.cede { self.cede = a; log(&if a { format!("painel no alto: {}", win::base(&win::exe(win::frente()))) } else { "painel do alto saiu".into() }); self.mostrar(); if !a { self.topo.f.suja = true; self.ilha.f.suja = true; } }

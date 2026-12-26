@@ -20,12 +20,45 @@ fn achar(pai: Option<HWND>, dep: Option<HWND>, c: PCWSTR) -> Option<HWND> { unsa
 fn barras() -> Vec<HWND> { let mut v: Vec<HWND> = crate::bandeja::real().into_iter().collect(); let mut h = None; while let Some(n) = achar(None, h, w!("Shell_SecondaryTrayWnd")) { v.push(n); h = Some(n); } v }
 fn abd(h: Option<HWND>) -> APPBARDATA { APPBARDATA { cbSize: size_of::<APPBARDATA>() as u32, hWnd: h.unwrap_or_default(), ..Default::default() } }
 fn abm(m: u32, d: &mut APPBARDATA) -> usize { unsafe { SHAppBarMessage(m, d) } }
+/// O botao Iniciar as vezes continua desenhado sozinho no canto, mesmo com a barra dele escondida. Conforme a versao do Windows ele e uma janela solta ou um filho da barra.
+static BOTOES: Mutex<Vec<isize>> = Mutex::new(vec![]);
+fn botao(h: HWND, dono: u32) -> bool {
+    if dono == 0 || pid(h) != dono || !["Start", "Button"].contains(&classe(h).as_str()) { return false; }
+    let r = retangulo(h);
+    (r.right - r.left) <= 160 && (r.bottom - r.top) <= 160
+}
+fn sumir_botao(h: HWND) {
+    let mut l = BOTOES.lock().unwrap();
+    if !l.contains(&(h.0 as isize)) { let r = retangulo(h); crate::casca::log(&format!("botao Iniciar solto: {} em {},{} {}x{}", classe(h), r.left, r.top, r.right - r.left, r.bottom - r.top)); l.push(h.0 as isize); }
+    unsafe { let _ = ShowWindowAsync(h, SW_HIDE); }
+}
+/// Some com o botao Iniciar da barra escondida, onde quer que ele esteja.
+pub fn esconder_botao() {
+    let Some(b) = crate::bandeja::real() else { return };
+    let dono = pid(b);
+    for t in barras() { for c in [w!("Start"), w!("Button")] { let mut k = None; while let Some(h) = achar(Some(t), k, c) { if unsafe { GetWindowLongW(h, GWL_STYLE) } as u32 & WS_VISIBLE.0 != 0 && botao(h, dono) { sumir_botao(h); } k = Some(h); } } }
+    for c in [w!("Start"), w!("Button")] { let mut k = None; while let Some(h) = achar(None, k, c) { if visivel(h) && botao(h, dono) { sumir_botao(h); } k = Some(h); } }
+    // o que esta mesmo no cantinho de baixo da tela: se nao for nada disso, fica anotado o que e
+    let t = principal();
+    let h = unsafe { WindowFromPoint(POINT { x: t.left + 22, y: t.bottom - 20 }) };
+    if h.is_invalid() || pid(h) != dono { return; }
+    let raiz = unsafe { GetAncestor(h, GA_ROOT) };
+    if da_mesa(raiz) && !classe(raiz).contains("TrayWnd") { return; }
+    if botao(h, dono) { return sumir_botao(h); }
+    static VISTO: Mutex<String> = Mutex::new(String::new());
+    let r = retangulo(raiz);
+    let n = format!("no canto de baixo: {} dentro de {} ({}x{}, visivel {})", classe(h), classe(raiz), r.right - r.left, r.bottom - r.top, visivel(raiz));
+    let mut v = VISTO.lock().unwrap();
+    if *v != n { crate::casca::log(&n); *v = n; }
+}
+fn devolver_botao() { for h in std::mem::take(&mut *BOTOES.lock().unwrap()) { let h = HWND(h as *mut _); if existe(h) { unsafe { let _ = ShowWindowAsync(h, SW_SHOWNA); } } } if let Some(b) = crate::bandeja::real() { if let Some(h) = achar(Some(b), None, w!("Start")) { unsafe { let _ = ShowWindowAsync(h, SW_SHOWNA); } } } }
 pub fn barra_apareceu() -> bool { barras().iter().any(|h| unsafe { IsWindowVisible(*h) }.as_bool()) }
 pub fn esconder_barra() {
     let e = abm(ABM_GETSTATE, &mut abd(None));
     if !dados().join("barra_original.json").exists() { grava("barra_original.json", &json!({"estado": e})); } // se ja existe, veio de uma queda: vale o primeiro
     if e != 1 { let mut d = abd(crate::bandeja::real()); d.lParam = LPARAM(1); abm(ABM_SETSTATE, &mut d); }
     for h in barras() { unsafe { if IsWindowVisible(h).as_bool() { let _ = ShowWindow(h, SW_HIDE); } } }
+    esconder_botao();
 }
 pub fn mostrar_barra() {
     let e = json_de("barra_original.json").and_then(|v| v["estado"].as_i64()).unwrap_or(2);
@@ -33,6 +66,7 @@ pub fn mostrar_barra() {
     d.lParam = LPARAM(e as isize);
     abm(ABM_SETSTATE, &mut d);
     some("barra_original.json");
+    devolver_botao();
     for h in barras() { unsafe { let _ = ShowWindow(h, SW_SHOW); } }
 }
 // icones da area de trabalho

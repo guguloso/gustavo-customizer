@@ -1,11 +1,11 @@
 {
- "versao": "5.8.2",
- "sha256": "b5548c5f56851f3c7028d838621724b17e261abcfdd49a7688ddf3a3c59417c2",
- "tamanho": 7120896,
+ "versao": "5.8.3",
+ "sha256": "768e12470c53ea6b3690b05f30dd981de1e5afdafc079b1050be2d8f15cbfad6",
+ "tamanho": 7125504,
  "novidades": [
   "Apps minimizados sempre voltam pelo dock",
   "Alt + Tab do app funciona em tela cheia, sem o do Windows abrir junto",
-  "A barra do Windows não aparece mais por cima do jogo",
+  "A barra e o botão Iniciar do Windows não aparecem mais por cima",
   "A tecla Windows sozinha não tira você do jogo (dá para desligar)"
  ]
 }
