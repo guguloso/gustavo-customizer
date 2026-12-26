@@ -199,7 +199,8 @@ impl App {
         y += 2.0 * (h + 34.0) + 6.0;
         if u.botao(r(x, y, 130.0, 34.0), "Abrir para ver", 1, self.ligada) { fundo::a_barra("programas"); }
         y += 50.0;
-        y = self.segs(u, x, y, w, &[("tecla_win", "Tecla Windows", "Sozinha. Com outra tecla continua igual, e em jogo não muda nada", &[("busca", "Busca"), ("programas", "Programas"), ("iniciar", "Menu Iniciar")])]);
+        y = self.segs(u, x, y, w, &[("tecla_win", "Tecla Windows", "Sozinha. Com outra tecla continua igual", &[("busca", "Busca"), ("programas", "Programas"), ("iniciar", "Menu Iniciar")])]);
+        y = self.chaves(u, x, y, w, &[("win_jogo", true, None, "Travar a tecla Windows em tela cheia", "Apertar sem querer não tira você do jogo")]);
         y = self.segs(u, x, y, w, &[("prog_passa", "Para ver mais programas", "Em páginas, só a que aparece é carregada", &[("lado", "Páginas para o lado"), ("baixo", "Rolar para baixo")])]);
         if self.cfg.s("prog_passa", "lado") == "lado" { y = self.segs(u, x, y, w, &[("prog_grade", "Quantos por página", "Colunas x linhas", crate::programas::GRADES)]); }
         y = self.reguas(u, x, y, w, &[("prog_tam", 60, "Tamanho dos ícones", "", 32.0, 96.0, ""), ("prog_vao", 100, "Espaço entre eles", "", 70.0, 160.0, "%"), ("prog_colunas", 0, "Ícones por linha", "0 escolhe sozinho. Vale na tela cheia, com páginas em Auto", 0.0, 14.0, ""), ("prog_larg", 400, "Largura", "Vale na lateral e no menu", 300.0, 700.0, "")]);

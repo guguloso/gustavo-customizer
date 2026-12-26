@@ -20,6 +20,7 @@ pub static WIN: AtomicU32 = AtomicU32::new(0);
 pub static PRINT: AtomicBool = AtomicBool::new(false);
 static SOZINHA: AtomicBool = AtomicBool::new(false);
 static ABERTO: AtomicBool = AtomicBool::new(false);
+static CEDE: AtomicBool = AtomicBool::new(false); // o do Windows abriu primeiro: ate soltar o Alt, a vez e dele
 static SEGURA: AtomicU32 = AtomicU32::new(0); // quando a Tab andou por ultimo, enquanto fica apertada
 
 extern "system" fn gancho(n: i32, w: WPARAM, l: LPARAM) -> LRESULT {
@@ -44,15 +45,15 @@ extern "system" fn gancho(n: i32, w: WPARAM, l: LPARAM) -> LRESULT {
                 // uma tecla sem uso no meio faz o Windows desistir do menu Iniciar
                 let t = |v: u16, f: u32| INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VIRTUAL_KEY(v), wScan: 0, dwFlags: KEYBD_EVENT_FLAGS(f), time: 0, dwExtraInfo: 0 } } };
                 SendInput(&[t(0xe8, 0), t(0xe8, 2), t(k.vkCode as u16, 3)], size_of::<INPUT>() as i32);
-                avisar(Ev::Troca(Q::Win));
+                if WIN.load(Relaxed) != 3 { avisar(Ev::Troca(Q::Win)); } // em tela cheia a tecla sozinha nao faz nada
                 return LRESULT(1);
             }
         }
         match k.vkCode as u16 {
-            0x12 | 0xa4 | 0xa5 => { if !desce && on { ABERTO.store(false, Relaxed); avisar(Ev::Troca(Q::Vai)); } passa() } // soltou o Alt: vai
+            0x12 | 0xa4 | 0xa5 => { if !desce { CEDE.store(false, Relaxed); } if !desce && on { ABERTO.store(false, Relaxed); avisar(Ev::Troca(Q::Vai)); } passa() } // soltou o Alt: vai
             0x09 => {
                 if !desce { SEGURA.store(0, Relaxed); return if on { LRESULT(1) } else { passa() }; }
-                if k.flags.0 & 0x20 == 0 && !baixa(0x12) || !LIGADO.load(Relaxed) || baixa(0x11) || baixa(0x5b) || baixa(0x5c) { return passa(); }
+                if k.flags.0 & 0x20 == 0 && !baixa(0x12) || !LIGADO.load(Relaxed) || CEDE.load(Relaxed) || baixa(0x11) || baixa(0x5b) || baixa(0x5c) { return passa(); }
                 let u = SEGURA.load(Relaxed);
                 if u != 0 && k.time.wrapping_sub(u) < 120 { return LRESULT(1); } // segurar a Tab passeia sem disparar
                 SEGURA.store(k.time.max(1), Relaxed);
@@ -76,11 +77,16 @@ pub fn ligar(on: bool, tecla: u32) {
     WIN.store(tecla, Relaxed);
     if !on && tecla == 0 && !PRINT.load(Relaxed) || JA.swap(true, Relaxed) { return; }
     std::thread::spawn(|| unsafe {
-        let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
+        let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
         let i = windows::Win32::System::LibraryLoader::GetModuleHandleW(None).unwrap();
-        if SetWindowsHookExW(WH_KEYBOARD_LL, Some(gancho), Some(i.into()), 0).is_err() { log("alt+tab: o Windows nao deixou"); return; }
+        let Ok(mut g) = SetWindowsHookExW(WH_KEYBOARD_LL, Some(gancho), Some(i.into()), 0) else { log("alt+tab: o Windows nao deixou"); return };
+        // com o PC muito ocupado o Windows desiste do gancho calado: de tempos em tempos entra um novo no lugar
+        SetTimer(None, 0, 15000, None);
         let mut m = MSG::default();
-        while GetMessageW(&mut m, None, 0, 0).as_bool() {}
+        while GetMessageW(&mut m, None, 0, 0).as_bool() {
+            if m.message != WM_TIMER || ABERTO.load(Relaxed) || [0x12, 0x09, 0x5b, 0x5c, 0x10].iter().any(|k| GetAsyncKeyState(*k) < 0) { continue; }
+            if let Ok(n) = SetWindowsHookExW(WH_KEYBOARD_LL, Some(gancho), Some(i.into()), 0) { let _ = UnhookWindowsHookEx(g); g = n; }
+        }
     });
 }
 
@@ -277,6 +283,8 @@ fn ir(h: isize) {
         }
     }
 }
+/// O Alt+Tab do Windows esta na tela?
+fn do_windows() -> bool { unsafe { ["MultitaskingViewFrame", "TaskSwitcherWnd", "XamlExplorerHostIslandWindow"].iter().any(|n| { let n = windows::core::HSTRING::from(*n); FindWindowW(&n, None).is_ok_and(|h| !h.is_invalid() && win::visivel(h) && win::frente() == h) }) } }
 pub fn quadro(c: &mut Casca) -> bool {
     let vidro = c.cfg.b("vidro", true) && !solido();
     let a = &mut c.alt;
@@ -287,6 +295,7 @@ pub fn quadro(c: &mut Casca) -> bool {
     }
     if !a.on && !a.f.vis { return false; }
     if a.l.is_empty() || a.sel >= a.l.len() { a.on = false; ABERTO.store(false, Relaxed); a.f.mostrar(false); crate::janelas::COBERTA.store(false, Relaxed); return false; }
+    if a.on && do_windows() { CEDE.store(true, Relaxed); ABERTO.store(false, Relaxed); a.on = false; a.l.clear(); a.cels.clear(); a.f.mostrar(false); crate::janelas::COBERTA.store(false, Relaxed); return false; } // nunca os dois juntos
     if a.on && !a.f.vis {
         if a.desde.elapsed() < Duration::from_millis(90) { return false; }
         // a tela toda, para o vidro continuar certo se o painel mudar de tamanho

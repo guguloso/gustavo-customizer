@@ -1,13 +1,11 @@
 {
- "versao": "5.8.1",
- "sha256": "6deb7abb2f2957937894af822a04ff637e56295095549c9466559463488844c5",
- "tamanho": 7115264,
+ "versao": "5.8.2",
+ "sha256": "b5548c5f56851f3c7028d838621724b17e261abcfdd49a7688ddf3a3c59417c2",
+ "tamanho": 7120896,
  "novidades": [
-  "Atalhos abrem quase na hora, até com o jogo em tela cheia",
-  "Dynamic Island com volume só da música, equalizador e Boost",
-  "Arraste arquivos para o dock: a janela vem para a frente, ou abra com o app",
-  "Replay contínuo, qualidade em Mbps, e funciona com monitor virtual",
-  "Win + Shift + S abre o nosso print, e escolha microfone, som e monitor",
-  "Seletor de cor novo, transparência por programa e busca de processo arrumada"
+  "Apps minimizados sempre voltam pelo dock",
+  "Alt + Tab do app funciona em tela cheia, sem o do Windows abrir junto",
+  "A barra do Windows não aparece mais por cima do jogo",
+  "A tecla Windows sozinha não tira você do jogo (dá para desligar)"
  ]
 }

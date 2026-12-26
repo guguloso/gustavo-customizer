@@ -305,7 +305,8 @@ impl Casca {
         self.dock.permitido = self.cfg.b("mostra_dock", true) && !j && !(self.cede && win::captura_aberta());
         if !self.dock.permitido { self.dock.sumir(); } // em jogo ninguem mais chama conferir: some ja
         crate::alttab::PRINT.store(self.cfg.b("print_win", true), Relaxed);
-        crate::alttab::ligar(self.cfg.b("alttab", true) && !j, if j { 0 } else { match self.cfg.s("tecla_win", "busca").as_str() { "busca" => 1, "programas" => 2, _ => 0 } });
+        // em jogo tambem: desligar aqui fazia o do Windows abrir, e o nosso entrar por cima quando o jogo saia da frente
+        crate::alttab::ligar(self.cfg.b("alttab", true), if j { if self.cfg.b("win_jogo", true) { 3 } else { 0 } } else { match self.cfg.s("tecla_win", "busca").as_str() { "busca" => 1, "programas" => 2, _ => 0 } });
         crate::bandeja::ligar(self.cfg.b("mostra_barra", true) && self.cfg.b("ver_bandeja", true));
     }
     fn aplicar_janelas(&self) {
@@ -429,7 +430,8 @@ impl Casca {
             self.atalho(!j);
             self.mostrar();
         }
-        if j { return; }
+        let some = !self.bandeja && self.cfg.b("mostra_dock", true);
+        if j { if some && win::barra_apareceu() { win::esconder_barra(); } return; } // o Explorador mostra a barra dele quando quer, ate por cima do jogo
         let a = win::painel_no_alto();
         if a != self.cede { self.cede = a; log(&if a { format!("painel no alto: {}", win::base(&win::exe(win::frente()))) } else { "painel do alto saiu".into() }); self.mostrar(); if !a { self.topo.f.suja = true; self.ilha.f.suja = true; } }
         crate::plugins::quadro(self);
@@ -445,7 +447,7 @@ impl Casca {
         crate::dock::conferir(self);
         crate::ilha::conferir(self);
         self.topo.relogio(&self.cfg);
-        if !self.bandeja && self.cfg.b("mostra_dock", true) && (win::barra_apareceu() || self.volta % 50 == 0) { win::esconder_barra(); }
+        if some && (win::barra_apareceu() || self.volta % 50 == 0) { win::esconder_barra(); }
         if self.volta % 3 == 0 {
             let f = win::frente();
             if !f.is_invalid() && win::pid(f) != std::process::id() && !crate::regras::classe(f).starts_with("VisualCleanCasca") {
@@ -541,6 +543,7 @@ impl Casca {
         if ["icones_mesa", "icones", "tema_icones"].contains(&k) { crate::mesa::aplicar(self); }
         if k.starts_with("dock") { self.dock.posicionar(&self.cfg); if k == "dock_lado" { self.dock.sumir(); } }
         if ["tema_icones", "prog_segue", "icones"].contains(&k) { self.progs.refazer(); }
+        if k == "win_jogo" { self.mostrar(); }
         if k == "busca_com" { let j = self.jogo; self.atalho(!j); }
         if k == "letra_sem" { midia::reler_letra(); }
         crate::ilha::pintar_barra(self);

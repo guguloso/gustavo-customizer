@@ -203,10 +203,27 @@ pub fn abaixo_de(h: HWND, cima: HWND) {
     }
 }
 pub fn trazer(h: HWND) { unsafe { if IsIconic(h).as_bool() { let _ = ShowWindow(h, SW_RESTORE); } let _ = SetForegroundWindow(h); } }
+/// Como `trazer`, mas confere se veio e insiste por outros caminhos. Espera pelo programa: so em linha separada.
+pub fn trazer_firme(h: HWND) {
+    trazer(h);
+    let volta = |ms: u64| { let t = std::time::Instant::now(); while minimizada(h) && t.elapsed().as_millis() < ms as u128 { std::thread::sleep(std::time::Duration::from_millis(15)); } !minimizada(h) };
+    if !volta(180) { unsafe { let _ = PostMessageW(Some(h), WM_SYSCOMMAND, WPARAM(SC_RESTORE as usize), LPARAM(0)); } }
+    if !volta(300) { unsafe { SwitchToThisWindow(h, true); } }
+    if !volta(500) { crate::casca::log(&format!("dock: {} nao voltou do minimizado", base(&exe(h)))); return; }
+    if frente() != h { focar(h); }
+    if frente() != h { unsafe { SwitchToThisWindow(h, true); } }
+}
 /// Traz uma janela nossa e da o teclado a ela, mesmo quando o pedido nao veio de um clique nela.
 pub fn focar(h: HWND) { unsafe { if SetForegroundWindow(h).as_bool() && frente() == h { return; } keybd_event(0xe8, 0, KEYBD_EVENT_FLAGS(0), 0); keybd_event(0xe8, 0, KEYEVENTF_KEYUP, 0); let _ = SetForegroundWindow(h); } }
+/// O programa que a pessoa esta usando: se o dock ou outra janela nossa ficou com a vez, e o de cima da pilha.
+fn da_vez() -> HWND {
+    let f = frente();
+    if minimizada(f) { return HWND::default(); }
+    if !f.is_invalid() && pid(f) == std::process::id() { return todas().into_iter().find(|h| comum(*h) && tampa(*h)).unwrap_or_default(); }
+    f
+}
 /// Clique no dock: qual janela vem agora, ou `None` para minimizar a unica.
-pub fn proxima(hs: &[isize]) -> Option<HWND> { let f = frente().0 as isize; match hs.iter().position(|h| *h == f) { Some(_) if hs.len() == 1 => None, Some(i) => Some(HWND(hs[(i + 1) % hs.len()] as *mut _)), None => Some(HWND(hs[0] as *mut _)) } }
+pub fn proxima(hs: &[isize]) -> Option<HWND> { let f = da_vez().0 as isize; /* a janela que acabou de minimizar as vezes continua como "da frente": minimizar de novo a prendia la */ match hs.iter().position(|h| *h == f) { Some(_) if hs.len() == 1 => None, Some(i) => Some(HWND(hs[(i + 1) % hs.len()] as *mut _)), None => Some(HWND(hs[0] as *mut _)) } }
 pub fn minimizar(h: HWND) { unsafe { let _ = ShowWindow(h, SW_MINIMIZE); } }
 pub fn fechar(h: HWND) { unsafe { let _ = PostMessageW(Some(h), WM_CLOSE, WPARAM(0), LPARAM(0)); } }
 pub fn teclas(v: &[VIRTUAL_KEY]) { unsafe { for k in v { keybd_event(k.0 as u8, 0, KEYBD_EVENT_FLAGS(0), 0); } for k in v.iter().rev() { keybd_event(k.0 as u8, 0, KEYEVENTF_KEYUP, 0); } } }

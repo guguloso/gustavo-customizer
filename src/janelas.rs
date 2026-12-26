@@ -115,7 +115,7 @@ fn linha(d: &mut [u32], w: i32, y: i32, s: &[u32], f: &Foto, v: f32, x: f32, l: 
 }
 
 // memoria das janelas ---------------------------------------------------------
-#[derive(Default)] struct Est { fotos: Vec<(isize, RECT, Foto)>, nascendo: HashMap<isize, (Arc<Nascer>, bool)>, voltando: HashSet<isize>, fora: HashSet<isize>, ultima: isize }
+#[derive(Default)] struct Est { fotos: Vec<(isize, RECT, Foto)>, nascendo: HashMap<isize, (Arc<Nascer>, bool)>, voltando: HashMap<isize, Instant>, fora: HashSet<isize>, ultima: isize }
 static E: LazyLock<Mutex<Est>> = LazyLock::new(Default::default);
 static AGORA: AtomicBool = AtomicBool::new(false);
 fn guardar(h: isize, r: RECT, f: Foto) {
@@ -197,12 +197,12 @@ pub fn alternar(hs: &[isize]) {
         let Some(h) = win::proxima(&hs) else { let h = hw(hs[0]); let k = h.0 as isize; let a = ligada() && !win::tela_cheia(); if a { fotografar(h, true); *SUGOU.lock().unwrap() = Some((k, Instant::now())); } if a { sugar(k); std::thread::sleep(Duration::from_millis(35)); } return win::minimizar(h) }; // a foto ja esta por cima quando a janela some
         let k = h.0 as isize;
         let f = foto_de(k).filter(|x| ligada() && win::minimizada(h) && serve(&x.0));
-        let Some((r, f)) = f else { return win::trazer(h) };
-        if !E.lock().unwrap().voltando.insert(k) { return; }
+        let Some((r, f)) = f else { return win::trazer_firme(h) };
+        { let mut e = E.lock().unwrap(); if e.voltando.get(&k).is_some_and(|t| t.elapsed().as_millis() < 1200) { return; } e.voltando.insert(k, Instant::now()); } // ja esta voltando; se algo falhou no caminho, o clique seguinte vale
         let mut a = anima::vale(0); a.ms *= 0.88;
-        if a.ms < 2.0 { E.lock().unwrap().voltando.remove(&k); return win::trazer(h); }
-        let fim = Box::new(move || { win::trazer(hw(k)); std::thread::spawn(move || { std::thread::sleep(Duration::from_millis(400)); E.lock().unwrap().voltando.remove(&k); }); });
-        if !encenar(Peca { a, volta: true, f, jan: r, ico: lugar(k), fim: Some(fim) }) { E.lock().unwrap().voltando.remove(&k); win::trazer(h); }
+        if a.ms < 2.0 { E.lock().unwrap().voltando.remove(&k); return win::trazer_firme(h); }
+        let fim = Box::new(move || { win::trazer_firme(hw(k)); std::thread::spawn(move || { std::thread::sleep(Duration::from_millis(400)); E.lock().unwrap().voltando.remove(&k); }); });
+        if !encenar(Peca { a, volta: true, f, jan: r, ico: lugar(k), fim: Some(fim) }) { E.lock().unwrap().voltando.remove(&k); win::trazer_firme(h); }
     });
 }
 
@@ -319,7 +319,7 @@ extern "system" fn aviso(_: HWINEVENTHOOK, ev: u32, h: HWND, obj: i32, filho: i3
             if let Some((n, _)) = E.lock().unwrap().nascendo.get(&k) { if ev != 0x8000 { n.surgiu(quando); } return; }
             if !ligada() || !win::programa(h) { return; }
             let volta = ev == 0x17;
-            { let e = E.lock().unwrap(); if volta && e.voltando.contains(&k) || e.nascendo.len() > 12 { return; } }
+            { let e = E.lock().unwrap(); if volta && e.voltando.contains_key(&k) || e.nascendo.len() > 12 { return; } }
             let x = win::exe(h).to_lowercase();
             if JOGO.iter().any(|j| x.contains(j)) || ev != 0x8000 && (win::sumida(h) || win::atraso(quando) > CEDO) { return; }
             let n = Arc::new(Nascer { h: k, ..Default::default() });
