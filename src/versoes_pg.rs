@@ -90,13 +90,10 @@ impl App {
         y = self.rotulo(u, x, y, &format!("Detalhes: {}", j.nome));
         let liq = jeitos::liquida(&self.cfg);
         if liq {
-            y = self.chaves(u, x, y, w, &[("dock_onda", true, None, "Onda da música", "A barra sobe e desce com o som que está tocando"), ("dock_bolha", true, None, "Bolha no mouse", "O vidro estufa embaixo do ícone"), ("musica_no_dock", true, None, "Música na barra", "Capa, nome e botões. Clique no nome para abrir o player"), ("mus_gira", true, None, "Capa girando", "Como um disco, enquanto a música toca"), ("dock_mus_capa", true, None, "Capa no fundo da música", "A cápsula escura com a capa atrás do nome"), ("dock_hora", true, None, "Relógio na barra", "Clique nele para ver o calendário"), ("dock_lixeira", false, None, "Lixeira na barra", "")]);
+            y = self.chaves(u, x, y, w, &[("dock_onda", true, None, "Onda do som", "A barra sobe e desce com o que está tocando, em qualquer volume"), ("onda_pc", true, None, "Reagir a todo som do PC", "Jogos, vídeos e chamadas. Desligado, só a música"), ("dock_bolha", true, None, "Bolha no mouse", "O vidro estufa embaixo do ícone"), ("musica_no_dock", true, None, "Música na barra", "Capa, nome e botões. Clique no nome para abrir o player"), ("mus_gira", true, None, "Capa girando", "Como um disco, enquanto a música toca"), ("dock_mus_capa", true, None, "Capa no fundo da música", "A cápsula escura com a capa atrás do nome"), ("dock_hora", true, None, "Relógio na barra", "Clique nele para ver o calendário"), ("dock_lixeira", false, None, "Lixeira na barra", "")]);
         }
         if liq {
             y = self.segs(u, x, y, w, &[("mus_abre", "Clicar na música ou na hora", "O painel nasce da barra e não precisa da ilha", &[("painel", "Abre painel"), ("ilha", "Abre a ilha")])]);
-            y = self.rotulo(u, x, y, "Botões da barra");
-            let l: Vec<(&str, bool, Option<(char, u32)>, &str, &str)> = crate::dock::ICOS.iter().map(|i| (i.0, i.1, None, i.2, if i.0 == "dock_som" { "Rodinha em cima muda o volume" } else { "" })).collect();
-            y = self.chaves(u, x, y, w, &l);
         }
         y = self.segs(u, x, y, w, &[("vidro_tipo", "Vidro", "A lente distorce o que está atrás", &[("fosco", "Fosco"), ("lente", "Lente")])]);
         let mut l: Vec<(&str, i64, &str, &str, f32, f32, &str)> = vec![];
@@ -149,6 +146,13 @@ impl App {
         let liq = jeitos::liquida(&self.cfg);
         y = self.chaves(u, x, y, w, &[("mostra_dock", true, None, "Mostrar o dock", "")]);
         y = self.segs(u, x, y, w, &[("dock_lado", "Lugar", if liq { "Dos lados, a música vira só a capa" } else { "" }, &[("baixo", "Embaixo"), ("cima", "Em cima"), ("esquerda", "Esquerda"), ("direita", "Direita")])]);
+        if liq {
+            y = self.rotulo(u, x, y, "Botões ao lado da música. Também dá para tirar com o botão direito nele");
+            let mut l: Vec<(&str, bool, Option<(char, u32)>, &str, &str)> = crate::dock::ICOS.iter().map(|i| (i.0, i.1, None, i.2, if i.0 == "dock_som" { "Rodinha em cima muda o volume do PC" } else { "" })).collect();
+            l.push(("dock_hora", true, None, "Hora e data", "Clique abre o calendário"));
+            l.push(("dock_ctrl", true, None, "Central de controle", ""));
+            y = self.chaves(u, x, y, w, &l);
+        }
         y = self.rotulo(u, x, y, "Dynamic Island");
         y = self.chaves(u, x, y, w, &[("mostra_ilha", true, None, "Mostrar a ilha", "")]);
         if self.cfg.b("mostra_ilha", true) {

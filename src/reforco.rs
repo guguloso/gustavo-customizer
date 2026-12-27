@@ -19,6 +19,8 @@ static VIRT: AtomicU32 = AtomicU32::new(0); // volume que a pessoa ve enquanto o
 static QUEM: Mutex<String> = Mutex::new(String::new()); // programa com o Boost ligado
 const BAIXO: f32 = 0.01;
 const TAXA: usize = 48000;
+/// Musica guardada antes de tocar: cobre um engasgo do PC sem ninguem ouvir.
+const FOLGA: usize = TAXA * 75 / 1000;
 pub const PASSOS: [i32; 4] = [100, 150, 200, 300];
 /// Equalizador em decimos de dB por faixa.
 static EQ: [AtomicI32; FAIXAS] = [const { AtomicI32::new(0) }; FAIXAS];
@@ -29,10 +31,17 @@ pub fn usa_eq() -> bool { EQ.iter().any(|e| e.load(Relaxed) != 0) }
 /// O que esta guardado: um estilo pronto ou as faixas da pessoa.
 pub fn eq_de(c: &crate::barra::Cfg) -> [f32; FAIXAS] { let n = c.s("eq_nome", "normal"); ESTILOS.iter().find(|e| e.0 == n).map(|e| e.2).unwrap_or_else(|| std::array::from_fn(|k| c.g("eq").and_then(|v| v[k].as_f64()).unwrap_or(0.0) as f32)) }
 fn ligado() -> bool { GANHO.load(Relaxed) > 100 || usa_eq() }
-enum P { Mais(i32), Ganho, Parar(Sender<()>) }
+enum P { Mais(i32), Por, Ganho, Parar(Sender<()>) }
 static PED: OnceLock<Sender<P>> = OnceLock::new();
 fn manda(p: P) { if let Some(t) = PED.get() { let _ = t.send(p); } }
 pub fn mais(d: i32) { manda(P::Mais(d)); }
+static QUERO: AtomicI32 = AtomicI32::new(-1);
+/// Poe o volume so da musica. Arrastando a regua, so o ultimo pedido e atendido.
+pub fn por_volume(v: i32) { let v = v.clamp(0, 100); if VOLM.load(Relaxed) < 0 { return mon::som(Som::Por(v)); } VOLM.store(v, Relaxed); if QUERO.swap(v, Relaxed) < 0 { manda(P::Por); } }
+/// O volume da musica; sem player, o do PC.
+pub fn volume() -> i32 { let v = VOLM.load(Relaxed); if v >= 0 { v } else { mon::VOL.load(Relaxed) } }
+/// Cala so a musica, ou volta ao que estava.
+pub fn mudo() { static ANTES: AtomicI32 = AtomicI32::new(50); if VOLM.load(Relaxed) < 0 { return mon::som(Som::Mudo); } let v = volume(); if v > 0 { ANTES.store(v, Relaxed); por_volume(0); } else { por_volume(ANTES.load(Relaxed).max(5)); } }
 pub fn boost(g: i32) { GANHO.store(g, Relaxed); manda(P::Ganho); }
 pub fn proximo() { let g = GANHO.load(Relaxed); boost(PASSOS[(PASSOS.iter().position(|x| *x == g).unwrap_or(0) + 1) % PASSOS.len()]); }
 /// Antes de fechar: devolve o volume do player.
@@ -101,7 +110,7 @@ struct Motor { vivo: Arc<AtomicBool>, exe: String, pid: u32, fio: std::thread::J
 impl Motor {
     fn novo(s: &Ses) -> Motor {
         let vivo = Arc::new(AtomicBool::new(true));
-        VIRT.store(s.vol().max(0.05).to_bits(), Relaxed);
+        VIRT.store(s.vol().max(0.01).to_bits(), Relaxed);
         *QUEM.lock().unwrap() = s.exe.clone();
         let (v, e, p) = (vivo.clone(), s.exe.clone(), s.pid);
         Motor { vivo, exe: s.exe.clone(), pid: s.pid, desde: Instant::now(), fio: std::thread::spawn(move || motor(&v, &e, p).map_err(|e| format!("{} ({:#x})", e.message(), e.code().0))) }
@@ -113,7 +122,7 @@ pub fn ligar() {
     if PED.set(tx).is_err() { return; }
     std::thread::spawn(move || {
         unsafe { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); }
-        #[cfg(feature = "teste")] if std::env::var("GC_MUSICA").is_ok() { VOLM.store(72, Relaxed); while let Ok(p) = rx.recv() { match p { P::Mais(d) => VOLM.store((VOLM.load(Relaxed) + d).clamp(0, 100), Relaxed), P::Parar(t) => { let _ = t.send(()); } _ => {} } avisar(Ev::Musica(String::new())); } return; }
+        #[cfg(feature = "teste")] if std::env::var("GC_MUSICA").is_ok() { VOLM.store(72, Relaxed); while let Ok(p) = rx.recv() { match p { P::Mais(d) => VOLM.store((VOLM.load(Relaxed) + d).clamp(0, 100), Relaxed), P::Por => { QUERO.store(-1, Relaxed); } P::Parar(t) => { let _ = t.send(()); } _ => {} } avisar(Ev::Musica(String::new())); } return; }
         let mut m: Option<Motor> = None;
         let (mut volta, mut falhas) = (0u32, 0u32);
         let mut uso = Instant::now();
@@ -139,6 +148,10 @@ pub fn ligar() {
                 if falhas >= 3 { falhas = 0; GANHO.store(100, Relaxed); desiste = Instant::now() + Duration::from_secs(120); aviso = "O som deste programa não deixou ajustar".into(); }
             }
             if self::ligado() && m.is_none() && desiste <= Instant::now() { match &a { Some(s) if s.toca => m = Some(Motor::novo(s)), _ => if matches!(c, Some(P::Ganho)) && GANHO.load(Relaxed) > 100 { GANHO.store(100, Relaxed); aviso = "Dê play em alguma música primeiro".into(); } } }
+            if let Some(P::Por) = c {
+                let v = QUERO.swap(-1, Relaxed);
+                if let (Some(s), 0..) = (&a, v) { if !por_de(&s.exe, v) { for x in sessoes().unwrap_or_default().iter().filter(|x| x.exe.eq_ignore_ascii_case(&s.exe)) { x.por(v as f32 / 100.0); } } }
+            }
             if let Some(P::Mais(d)) = c { match &a {
                 Some(s) => { let v = ((volume_de(&s.exe).unwrap_or((s.vol() * 100.0).round() as i32) + d) as f32 / 5.0).round() as i32 * 5; let v = v.clamp(0, 100); if !por_de(&s.exe, v) { for x in sessoes().unwrap_or_default().iter().filter(|x| x.exe.eq_ignore_ascii_case(&s.exe)) { x.por(v as f32 / 100.0); } } }
                 None => mon::som(Som::Por((mon::VOL.load(Relaxed) + d).clamp(0, 100))),
@@ -176,6 +189,8 @@ fn motor(vivo: &AtomicBool, exe: &str, pid: u32) -> windows::core::Result<()> {
     unsafe {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
         let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
+        let mut tarefa = 0u32;
+        let _ = AvSetMmThreadCharacteristicsW(windows::core::w!("Pro Audio"), &mut tarefa); // o Windows guarda a vez desta linha, mesmo com jogo aberto
         let f = WAVEFORMATEX { wFormatTag: 3, nChannels: 2, nSamplesPerSec: TAXA as u32, nAvgBytesPerSec: TAXA as u32 * 8, nBlockAlign: 8, wBitsPerSample: 32, cbSize: 0 };
         let e = escuta(pid)?;
         e.Initialize(AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_LOOPBACK | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY, 2_000_000, 0, &f, None)?;
@@ -195,8 +210,10 @@ fn motor(vivo: &AtomicBool, exe: &str, pid: u32) -> windows::core::Result<()> {
         let (mut fila, mut corre): (VecDeque<[f32; 2]>, bool) = (VecDeque::new(), false);
         let mut fase = Fase::Mede(0.0, 0);
         let (mut depois, mut g0, mut mudo) = (true, 0f32, 0usize);
+        let (mut sobe, mut cortes, mut conta) = (0usize, 0u32, Instant::now());
         while vivo.load(Relaxed) {
             WaitForSingleObject(ev.0, 25);
+            if conta.elapsed().as_secs() >= 60 { if cortes > 0 { log(&format!("boost: a reserva acabou {cortes} vezes no ultimo minuto")); } (cortes, conta) = (0, Instant::now()); }
             while g.GetNextPacketSize()? > 0 {
                 let (mut p, mut n, mut fl) = (std::ptr::null_mut(), 0u32, 0u32);
                 // o volume de verdade vem antes do pedaco: se o player mexer nele, a conta ja sabe
@@ -222,16 +239,25 @@ fn motor(vivo: &AtomicBool, exe: &str, pid: u32) -> windows::core::Result<()> {
                         for x in &l { g0 += passo; let y = [x[0] * g0, x[1] * g0]; fila.push_back(lim.passo(if reto { y } else { eqz.passo(y) })); }
                         g0 = alvo;
                         // os dois relogios de som andam quase iguais: tira ou repete um ponto de vez em quando
-                        if fila.len() > TAXA / 8 { let k = fila.len() - TAXA / 33; fila.drain(..k); } else if fila.len() > TAXA / 20 { fila.pop_back(); } else if corre && fila.len() < TAXA / 80 { if let Some(u) = fila.back().copied() { fila.push_back(u); } }
+acertar(&mut fila, corre);
                     }
                 }
             }
             let livre = cabe - (c.GetCurrentPadding()? as usize).min(cabe);
-            if !corre && fila.len() >= TAXA / 40 { corre = true; }
+            if !corre && fila.len() >= FOLGA { corre = true; sobe = 0; }
+            // so entrega o que tem: completar com silencio e o que estala
+            let livre = if corre { livre.min(fila.len()) } else { 0 };
             if livre > 0 {
                 let p = o.GetBuffer(livre as u32)? as *mut f32;
-                for k in 0..livre { let x = if corre { fila.pop_front() } else { None }; let x = x.unwrap_or([0.0; 2]); *p.add(k * 2) = x[0]; *p.add(k * 2 + 1) = x[1]; }
-                if corre && fila.is_empty() { corre = false; }
+                let seca = livre == fila.len(); // acabou a reserva: desce macio e volta macio
+                for k in 0..livre {
+                    let x = fila.pop_front().unwrap_or([0.0; 2]);
+                    let mut v = (sobe as f32 / RAMPA as f32).min(1.0);
+                    if seca { v = v.min((livre - 1 - k) as f32 / RAMPA as f32); }
+                    sobe = (sobe + 1).min(RAMPA);
+                    *p.add(k * 2) = x[0] * v; *p.add(k * 2 + 1) = x[1] * v;
+                }
+                if seca { corre = false; cortes += 1; }
                 o.ReleaseBuffer(livre as u32, 0)?;
             }
         }
@@ -240,8 +266,30 @@ fn motor(vivo: &AtomicBool, exe: &str, pid: u32) -> windows::core::Result<()> {
         Ok(())
     }
 }
+const RAMPA: usize = 240;
+/// Os dois relogios de som andam quase iguais: junta dois pontos num so, ou cria um no meio, de vez em quando. Muito atrasado, pula para perto com uma passagem macia.
+fn acertar(f: &mut VecDeque<[f32; 2]>, corre: bool) {
+    let n = f.len();
+    let meio = |a: [f32; 2], b: [f32; 2]| [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0];
+    if n > TAXA / 4 {
+        let k = n - FOLGA;
+        for i in 0..RAMPA * 2 { let v = i as f32 / (RAMPA * 2) as f32; let (a, b) = (f[i], f[k + i]); f[k + i] = [a[0] * (1.0 - v) + b[0] * v, a[1] * (1.0 - v) + b[1] * v]; }
+        f.drain(..k);
+    } else if n > FOLGA { if let (Some(b), Some(a)) = (f.pop_back(), f.pop_back()) { f.push_back(meio(a, b)); } }
+    else if corre && n > 2 && n < FOLGA / 4 { let b = f.pop_back().unwrap(); let a = *f.back().unwrap(); f.push_back(meio(a, b)); f.push_back(b); }
+}
 enum Fase { Mede(f32, usize), Espera(f32, f32, usize), Compara(f32, f32, f32, usize), Toca }
 /// Sai do motor por qualquer caminho: o volume do player volta.
 struct Volta<'a> { exe: &'a str, meus: Vec<Ses>, baixou: bool }
 impl Volta<'_> { fn baixar(&mut self, v: f32) { anotar(self.exe, Some(v)); self.baixou = true; for s in &self.meus { s.por(BAIXO); } } }
 impl Drop for Volta<'_> { fn drop(&mut self) { if self.baixou { let v = f32::from_bits(VIRT.load(Relaxed)); for s in &self.meus { s.por(v); } if self.meus.iter().any(|s| (s.vol() - v).abs() < 0.02) { anotar(self.exe, None); } } } }
+#[cfg(test)] mod reserva {
+    use super::*;
+    #[test] fn acerta() {
+        let onda = |n: usize| (0..n).map(|i| { let x = (i as f32 * 0.05).sin(); [x, x] }).collect::<VecDeque<_>>();
+        let salto = |f: &VecDeque<[f32; 2]>| f.iter().zip(f.iter().skip(1)).map(|(a, b)| (a[0] - b[0]).abs()).fold(0.0, f32::max);
+        let mut f = onda(TAXA / 3); acertar(&mut f, true); assert_eq!(f.len(), FOLGA); assert!(salto(&f) < 0.11, "{}", salto(&f));
+        let mut f = onda(FOLGA + 9); acertar(&mut f, true); assert_eq!(f.len(), FOLGA + 8);
+        let mut f = onda(FOLGA / 8); acertar(&mut f, true); assert_eq!(f.len(), FOLGA / 8 + 1); assert!(salto(&f) < 0.11);
+    }
+}

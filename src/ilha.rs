@@ -213,7 +213,7 @@ pub fn quadro(c: &mut Casca) -> bool {
     } else if c.ilha.aviso.as_ref().is_some_and(|a| a.1 <= ag) { c.ilha.aviso = None; mudar(c); }
     if c.ilha.puxa.is_none() && c.ilha.eqz.is_none() && c.ilha.fecha.is_some_and(|t| t <= ag) { c.ilha.fecha = None; if !sobre(c) { abrir(c, false); } }
     if c.ilha.abre.is_some_and(|t| t <= ag) { c.ilha.abre = None; if sobre(c) { abrir(c, true); } }
-    crate::reforco::VENDO.store(c.ilha.aberta && (c.ilha.pag == 0 || c.ilha.pag == 4) && c.ilha.f.vis, std::sync::atomic::Ordering::Relaxed);
+    crate::reforco::VENDO.store(c.ilha.aberta && (c.ilha.pag == 0 || c.ilha.pag == 4) && c.ilha.f.vis || c.painel.as_ref().is_some_and(|p| p.tipo == crate::mini::PLAYER), std::sync::atomic::Ordering::Relaxed);
     let espera = c.ilha.fecha.is_some() || c.ilha.abre.is_some();
     if c.ilha.aberta && c.ilha.pag == 0 && c.ilha.tem_letra(&c.cfg) != (c.ilha.h.alvo > 200.0) { mudar(c); } // a letra chegou com o painel ja aberto
     // as ondinhas e a barra de tempo pedem poucos quadros, nao todos

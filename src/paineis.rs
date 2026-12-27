@@ -125,7 +125,7 @@ pub fn entrada(c: &mut Casca, e: Ent, p: (f32, f32)) {
         match e {
             Ent::Baixa(Bt::E) => { q.ap = n; if matches!(n, Some("pos" | "vol")) { crate::mini::puxar(n.unwrap(), p); } else if n.is_some() { q.tq.apertar(); } }
             Ent::Move if matches!(q.ap, Some("pos" | "vol")) => crate::mini::puxar(q.ap.unwrap(), p),
-            Ent::Roda(d) if q.tipo == crate::mini::PLAYER => { let v = (mon::VOL.load(Relaxed) + (d * 4.0) as i32).clamp(0, 100); mon::som(Som::Por(v)); }
+            Ent::Roda(d) if q.tipo == crate::mini::PLAYER => crate::reforco::por_volume(crate::reforco::volume() + if d > 0.0 { 5 } else { -5 }),
             Ent::Roda(d) => crate::mini::tocar(c, if d > 0.0 { "mes_ant" } else { "mes_prox" }),
             Ent::Sobe(Bt::E) => { q.tq.soltar(); let a = q.ap.take(); if a == Some("pos") { crate::mini::soltar(c); } else if n.is_some() && n == a && a != Some("vol") { crate::mini::tocar(c, n.unwrap()); } }
             _ => {}

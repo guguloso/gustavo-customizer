@@ -78,7 +78,7 @@ impl Dock {
         let liq = jeitos::liquida(c);
         if liq && c.b("dock_lixeira", true) { self.l.push(Item::n(T::Lixeira, "Lixeira", ":lixeira", "")); }
         self.l.push(Item::n(T::Mus, "Música", "", ""));
-        if liq { for (k, i) in ICOS.iter().enumerate() { if c.b(i.0, i.1) { self.l.push(Item::n(T::Ico(k as u8), i.2, "", "")); } } if c.b("dock_hora", true) { self.l.push(Item::n(T::Hora, "Hora", "", "")); } self.l.push(Item::n(T::Ctrl, "Central", "", "")); }
+        if liq { for (k, i) in ICOS.iter().enumerate() { if c.b(i.0, i.1) { self.l.push(Item::n(T::Ico(k as u8), i.2, "", "")); } } if c.b("dock_hora", true) { self.l.push(Item::n(T::Hora, "Hora", "", "")); } if c.b("dock_ctrl", true) { self.l.push(Item::n(T::Ctrl, "Central", "", "")); } }
         else if c.b("dock_lixeira", true) { self.l.push(Item::n(T::Lixeira, "Lixeira", ":lixeira", "")); }
         for i in &mut self.l { if let Some(v) = velhos.iter().find(|v| v.t == i.t && !v.solto && v.ch() == i.ch()) { i.e = v.e; i.hs = v.hs.clone(); i.id = v.id; } }
         self.refazer = true;
@@ -329,8 +329,9 @@ pub fn quadro(c: &mut Casca) -> bool {
         }
     }
     // a onda so e ouvida enquanto da para ve-la
-    let ondula = liquida && c.dock.f.vis && !c.dock.oculto && c.cfg.b("dock_onda", true) && c.ilha.tocando().is_some_and(|t| t.0.est == midia::Est::Toca);
-    onda::querer(ondula);
+    let ouve = liquida && c.dock.f.vis && !c.dock.oculto && c.cfg.b("dock_onda", true) && (c.cfg.b("onda_pc", true) || c.ilha.tocando().is_some_and(|t| t.0.est == midia::Est::Toca));
+    onda::querer(ouve);
+    let ondula = ouve && onda::tem_som(); // em silencio nao redesenha nada
     let gira = liquida && c.dock.f.vis && !c.dock.oculto && c.cfg.b("mus_gira", true) && c.cfg.b("musica_no_dock", false) && c.ilha.tocando().is_some_and(|t| t.0.est == midia::Est::Toca);
     let solta = c.dock.liq.faixas.iter().any(|x| *x > 0.004); // parou de tocar: a onda desce antes de sossegar
     if (ondula || gira || liquida && solta && c.dock.f.vis) && !c.dock.f.suja { if c.dock.f.parada_ms() >= 30 { c.dock.f.suja = true; } else { c.em_breve(30 - c.dock.f.parada_ms() as u64); return false; } }
@@ -675,7 +676,7 @@ pub fn entrada(c: &mut Casca, e: Ent, p: (f32, f32)) {
             if d.para.is_some_and(|x| x.1.elapsed().as_millis() >= 420) { d.trouxe = q; }
             return pairando(c);
         }
-        Ent::Roda(v) => { if let Some(T::Mus | T::Ico(2)) = k.map(|k| d.l[k].t) { return c.fazer(if v > 0.0 { "vol_mais" } else { "vol_menos" }); } }
+        Ent::Roda(v) => { match k.map(|k| d.l[k].t) { Some(T::Mus) => return c.fazer(if v > 0.0 { "musica_mais" } else { "musica_menos" }), Some(T::Ico(2)) => return c.fazer(if v > 0.0 { "vol_mais" } else { "vol_menos" }), _ => {} } }
         Ent::Solta(l) => { d.para = None; d.trouxe = None; d.mx = None; if let Some(k) = k { receber(c, k, l); } return; }
         Ent::Baixa(Bt::E) => { d.px = p.0; d.ap = k.map(|k| d.l[k].id); if let Some(k) = k { d.l[k].tq.apertar(); } }
         Ent::Move => {
@@ -714,6 +715,10 @@ pub fn entrada(c: &mut Casca, e: Ent, p: (f32, f32)) {
                 Bt::E => { i.hs.retain(|h| win::existe(HWND(*h as *mut _))); if i.t == T::App && !i.hs.is_empty() { let h = i.hs.clone(); jan::alternar(&h); } else if i.t == T::Buscar && c.dock.ia_fechar { crate::programas::fechar(c); } else { abrir(c, k); } }
                 Bt::M => if i.t == T::App { abrir(c, k) },
                 Bt::D => {
+                    if let Some((op, nome)) = match i.t { T::Ico(n) => Some((ICOS[n as usize].0, ICOS[n as usize].2)), T::Hora => Some(("dock_hora", "Hora e data")), T::Ctrl => Some(("dock_ctrl", "Central de controle")), _ => None } {
+                        let tira = move |c: &mut Casca| { c.gravar(&[(op, json!(false))]); c.mudou(op); };
+                        return c.abrir_menu(cur.0, y, cima, vec![(format!("\u{1}{nome}"), None), (String::new(), None), ("Tirar da barra".into(), Some(Box::new(tira))), ("Escolher os botões...".into(), Some(Box::new(|c: &mut Casca| c.pagina("versoes-barra"))))]);
+                    }
                     if i.t != T::App { return c.menu_principal(cur.0, y, cima, "dock"); }
                     let (id, hs, solto) = (i.id, i.hs.clone(), i.solto);
                     let mut l: Vec<(String, Option<Acao>)> = vec![(format!("\u{1}{}", i.nome), None), (String::new(), None), (if hs.is_empty() { "Abrir" } else { "Nova janela" }.into(), Some(Box::new(move |c| if let Some(k) = c.dock.l.iter().position(|i| i.id == id) { abrir(c, k); c.dock.f.suja = true; })))];

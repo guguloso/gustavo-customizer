@@ -13,7 +13,7 @@ Windows 10 ou 11, 64 bits. Grátis e de código aberto.
 <table>
 <tr>
 <td width="50%" valign="top"><img src="imagens/versoes.jpg" alt="Versões"><br><b>Seis versões</b><br>O PC inteiro de outro jeito em um clique, e cada uma guarda os seus ajustes.</td>
-<td width="50%" valign="top"><img src="imagens/player.jpg" alt="Barra líquida"><br><b>Barra líquida</b><br>Vidro ao vivo que ondula com a música, com player, volume e calendário.</td>
+<td width="50%" valign="top"><img src="imagens/player.jpg" alt="Barra líquida"><br><b>Barra líquida</b><br>Vidro ao vivo que ondula com o som, com player, volume e calendário.</td>
 </tr>
 <tr>
 <td width="50%" valign="top"><img src="imagens/ilha.webp" alt="Dynamic Island"><br><b>Dynamic Island</b><br>Música, letra, clima e avisos no topo da tela.</td>
@@ -105,7 +105,7 @@ Get-FileHash .\GustavoCustomizer-Setup.exe
 O resultado tem que ser:
 
 ```
-AE28CE6DB4F58D10E4AD2E0F83A711B2779C76E1AACCD235CB7501EA84A2644B
+E088F3B7E6E95F86DE296E5C2CF928BD8E847A7EDAB4C779E2FDC49A81648EFA
 ```
 
 </details>

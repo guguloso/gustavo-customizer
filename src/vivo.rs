@@ -33,7 +33,10 @@ pub fn nova(id: u32) -> Option<Nova> { NOVAS.lock().unwrap().as_mut()?.remove(&i
 struct Mapa { p: *mut u8, tam: usize }
 unsafe impl Send for Mapa {}
 unsafe impl Sync for Mapa {}
-const VEZ: usize = 0; const MS: usize = 1; const NF: usize = 2; const ESTADO: usize = 3; const GASTO: usize = 4; const FORA: usize = 16; const MAXF: usize = 60; const INI: usize = 4096;
+const NF: usize = 2; const ESTADO: usize = 3;
+/// Faixas da tela que valem a pena ler: cada uma com onde comeca, altura, ritmo, a vez da imagem, quanto custa e de quem e a imagem.
+const NB: usize = 5; const FAIXAS: usize = 200; const MAXB: usize = 3; const TOPO: usize = 0; const ALT: usize = 1; const MS: usize = 2; const VEZ: usize = 3; const GASTO: usize = 4; const DONA: usize = 5;
+fn fx(b: usize, k: usize) -> usize { FAIXAS + b * 8 + k } const FORA: usize = 16; const MAXF: usize = 60; const INI: usize = 4096;
 impl Mapa {
     fn abrir(nome: &str, tam: usize) -> Option<Mapa> {
         use windows::Win32::System::Memory::*;
@@ -72,49 +75,77 @@ pub fn ajudante(nome: &str, pai: u32) {
         let t = tela();
         let Some(m) = Mapa::abrir(nome, tamanho(t)) else { return };
         let (w, h) = (t.right - t.left, t.bottom - t.top);
-        let nova = || -> Option<(HWND, unsafe extern "system" fn(HWND, RECT) -> i32, unsafe extern "system" fn(HWND, u32, i32, *mut HWND) -> i32)> {
+        let Some((cb, fonte, filtro)) = (|| {
             let d = LoadLibraryW(w!("magnification.dll")).ok()?;
             let ini: unsafe extern "system" fn() -> i32 = std::mem::transmute(GetProcAddress(d, s!("MagInitialize"))?);
             let cb: unsafe extern "system" fn(HWND, Chama) -> i32 = std::mem::transmute(GetProcAddress(d, s!("MagSetImageScalingCallback"))?);
             let fonte = std::mem::transmute::<unsafe extern "system" fn() -> isize, unsafe extern "system" fn(HWND, RECT) -> i32>(GetProcAddress(d, s!("MagSetWindowSource"))?);
             let filtro = std::mem::transmute::<unsafe extern "system" fn() -> isize, unsafe extern "system" fn(HWND, u32, i32, *mut HWND) -> i32>(GetProcAddress(d, s!("MagSetWindowFilterList"))?);
-            if ini() == 0 { return None; }
+            (ini() != 0).then_some((cb, fonte, filtro))
+        })() else { m.n(ESTADO).store(2, Relaxed); return };
+        // uma janela de lupa por faixa, que nunca muda de tamanho: mudou a faixa, nasce outra
+        struct Fx { casa: HWND, mag: HWND, top: u32, alt: u32, fora: Vec<i64>, ult: Instant, mexeu: Instant, media: f64 }
+        let nova = |top: u32, alt: u32| -> Option<Fx> {
             let i = GetModuleHandleW(None).ok()?;
             let casa = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE, w!("Static"), w!("Vidro"), WS_POPUP, 0, 0, 0, 0, None, None, Some(i.into()), None).ok()?;
-            let mag = CreateWindowExW(WINDOW_EX_STYLE(0), w!("Magnifier"), w!("Vidro"), WS_CHILD | WS_VISIBLE, 0, 0, w, h, Some(casa), None, Some(i.into()), None).ok()?;
+            let mag = CreateWindowExW(WINDOW_EX_STYLE(0), w!("Magnifier"), w!("Vidro"), WS_CHILD | WS_VISIBLE, 0, 0, w, alt as i32, Some(casa), None, Some(i.into()), None).ok()?;
             let _ = ShowWindow(casa, SW_HIDE);
-            (cb(mag, recebe) != 0).then_some((mag, fonte, filtro))
+            let ag = Instant::now();
+            if cb(mag, recebe) == 0 { let _ = DestroyWindow(casa); return None; }
+            Some(Fx { casa, mag, top, alt, fora: vec![-1], ult: ag - Duration::from_secs(9), mexeu: ag, media: 0.0 })
         };
-        let Some((mag, fonte, filtro)) = nova() else { m.n(ESTADO).store(2, Relaxed); return };
-        let mut fora: Vec<i64> = vec![-1];
-        let (mut mexeu, mut ruins, mut media) = (Instant::now(), 0, 0.0f64);
-        let bytes = (w * h * 4) as usize;
+        let mut l: [Option<Fx>; MAXB] = [const { None }; MAXB];
+        let mut ruins = 0;
         loop {
             if WaitForSingleObject(dono, 0) == WAIT_OBJECT_0 { return; }
             let mut g = MSG::default();
             while PeekMessageW(&mut g, None, 0, 0, PM_REMOVE).as_bool() { DispatchMessageW(&g); }
-            let ms = m.n(MS).load(Relaxed) as u64;
-            if ms == 0 { std::thread::sleep(Duration::from_millis(40)); continue; }
-            let t0 = Instant::now();
-            let l: Vec<i64> = (0..(m.n(NF).load(Relaxed) as usize).min(MAXF)).map(|k| m.j(k).load(Relaxed)).collect();
-            let troca = l != fora;
-            if troca { let mut v: Vec<HWND> = l.iter().map(|h| HWND(*h as *mut _)).filter(|h| IsWindow(Some(*h)).as_bool()).collect(); if filtro(mag, 0, v.len() as i32, v.as_mut_ptr()) == 0 { m.n(ESTADO).store(3, Relaxed); } fora = l; }
-            let vez = m.n(VEZ).load(Relaxed);
-            let alvo = m.img(vez + 1);
-            *DESTINO.lock().unwrap() = Some((alvo as usize, w as usize, h as usize));
-            VEIO.store(false, Relaxed);
-            if fonte(mag, t) == 0 || !VEIO.load(Relaxed) { ruins += 1; if ruins > 60 { m.n(ESTADO).store(2, Relaxed); return; } std::thread::sleep(Duration::from_millis(20)); continue; }
-            ruins = 0;
-            let igual = vez > 0 && std::slice::from_raw_parts(alvo, bytes) == std::slice::from_raw_parts(m.img(vez), bytes);
-            if !igual { m.n(VEZ).store(vez + 1, std::sync::atomic::Ordering::Release); mexeu = Instant::now(); }
-            let d = t0.elapsed();
-            media = media * 0.95 + d.as_secs_f64() * 1e6 * 0.05;
-            m.n(GASTO).store(media as u32, Relaxed);
-            // nada se mexe atras: olha com menos pressa
-            let cada = Duration::from_millis(if mexeu.elapsed().as_millis() > 1500 { ms.max(80) } else { ms });
-            std::thread::sleep(cada.saturating_sub(d).max(Duration::from_millis(3)));
+            let nb = (m.n(NB).load(std::sync::atomic::Ordering::Acquire) as usize).min(MAXB);
+            if nb == 0 { std::thread::sleep(Duration::from_millis(40)); continue; }
+            let fora: Vec<i64> = (0..(m.n(NF).load(Relaxed) as usize).min(MAXF)).map(|k| m.j(k).load(Relaxed)).collect();
+            let mut falta = 40u64;
+            for b in 0..nb {
+                let (top, alt, ms) = (m.n(fx(b, TOPO)).load(Relaxed), m.n(fx(b, ALT)).load(Relaxed), m.n(fx(b, MS)).load(Relaxed).max(10) as u64);
+                if alt < 16 || top + alt > h as u32 { continue; }
+                if l[b].as_ref().is_none_or(|f| (f.top, f.alt) != (top, alt)) {
+                    if let Some(f) = l[b].take() { let _ = DestroyWindow(f.casa); }
+                    l[b] = nova(top, alt);
+                }
+                let Some(f) = &mut l[b] else { ruins += 1; if ruins > 60 { m.n(ESTADO).store(2, Relaxed); return; } continue };
+                // nada se mexe atras: olha com menos pressa
+                let cada = if f.mexeu.elapsed().as_millis() > 1500 { ms.max(80) } else { ms };
+                let foi = f.ult.elapsed().as_millis() as u64;
+                if foi < cada { falta = falta.min(cada - foi); continue; }
+                f.ult = Instant::now();
+                if f.fora != fora { let mut v: Vec<HWND> = fora.iter().map(|h| HWND(*h as *mut _)).filter(|h| IsWindow(Some(*h)).as_bool()).collect(); if filtro(f.mag, 0, v.len() as i32, v.as_mut_ptr()) == 0 { m.n(ESTADO).store(3, Relaxed); } f.fora = fora.clone(); }
+                let vez = m.n(fx(b, VEZ)).load(Relaxed);
+                let (ini, bytes) = ((top as usize) * w as usize * 4, (w as u32 * alt * 4) as usize);
+                let alvo = m.img(vez + 1).add(ini);
+                *DESTINO.lock().unwrap() = Some((alvo as usize, w as usize, alt as usize));
+                VEIO.store(false, Relaxed);
+                if fonte(f.mag, RECT { left: t.left, right: t.right, top: t.top + top as i32, bottom: t.top + (top + alt) as i32 }) == 0 || !VEIO.load(Relaxed) { ruins += 1; if ruins > 60 { m.n(ESTADO).store(2, Relaxed); return; } falta = falta.min(20); continue; }
+                ruins = 0;
+                let dona = top << 16 | alt;
+                let igual = m.n(fx(b, DONA)).load(Relaxed) == dona && std::slice::from_raw_parts(alvo, bytes) == std::slice::from_raw_parts(m.img(vez).add(ini), bytes);
+                if !igual { m.n(fx(b, VEZ)).store(vez.wrapping_add(1), std::sync::atomic::Ordering::Release); m.n(fx(b, DONA)).store(dona, std::sync::atomic::Ordering::Release); f.mexeu = Instant::now(); }
+                f.media = if f.media == 0.0 { f.ult.elapsed().as_secs_f64() * 1e6 } else { f.media * 0.95 + f.ult.elapsed().as_secs_f64() * 1e6 * 0.05 };
+                m.n(fx(b, GASTO)).store(f.media as u32, Relaxed);
+                falta = falta.min(cada);
+            }
+            for x in l.iter_mut().skip(nb) { if let Some(f) = x.take() { let _ = DestroyWindow(f.casa); } }
+            std::thread::sleep(Duration::from_millis(falta.clamp(2, 40)));
         }
     }
+}
+/// Junta os pedidos em ate tres faixas da largura da tela. Devolve cada faixa (topo, altura, ritmo).
+fn faixas(l: &[(u32, Pedido)], t: RECT) -> Vec<(u32, u32, u32)> {
+    let h = (t.bottom - t.top) as u32;
+    let mut v: Vec<(u32, u32, u32)> = l.iter().filter(|x| x.1.q.top >= t.top && x.1.q.bottom <= t.bottom).map(|(_, p)| ((p.q.top - t.top) as u32 / 64 * 64, (((p.q.bottom - t.top) as u32).div_ceil(64) * 64).min(h), p.ms)).collect();
+    v.sort();
+    let mut o: Vec<(u32, u32, u32)> = vec![];
+    for (a, b, ms) in v { match o.last_mut() { Some(u) if a <= u.1 => { u.1 = u.1.max(b); u.2 = u.2.min(ms); } _ => o.push((a, b, ms)) } }
+    while o.len() > MAXB { let u = o.pop().unwrap(); let k = o.len() - 1; o[k].1 = u.1; o[k].2 = o[k].2.min(u.2); }
+    o.into_iter().map(|(a, b, ms)| (a, b - a, ms)).collect()
 }
 
 /// No simulador nao ha lupa: le a faixa vizinha, onde a janela nao esta.
@@ -142,7 +173,9 @@ fn rodar() {
         let mut fora: Vec<isize> = l.iter().flat_map(|x| x.1.fora.iter().copied()).collect(); fora.sort(); fora.dedup(); fora.truncate(MAXF);
         for (k, h) in fora.iter().enumerate() { m.j(k).store(*h as i64, Relaxed); }
         m.n(NF).store(fora.len() as u32, Relaxed);
-        m.n(MS).store(l.iter().map(|x| x.1.ms).min().unwrap_or(0), Relaxed);
+        let bs = faixas(&l, t);
+        for (b, f) in bs.iter().enumerate() { m.n(fx(b, TOPO)).store(f.0, Relaxed); m.n(fx(b, ALT)).store(f.1, Relaxed); m.n(fx(b, MS)).store(f.2, Relaxed); }
+        m.n(NB).store(bs.len() as u32, std::sync::atomic::Ordering::Release);
         if l.is_empty() { std::thread::sleep(Duration::from_millis(60)); continue; }
         if !teste {
             let caiu = filho.as_mut().is_none_or(|f| !matches!(f.try_wait(), Ok(None)));
@@ -154,12 +187,16 @@ fn rodar() {
                 let e = std::env::current_exe().unwrap_or_default();
                 filho = std::process::Command::new(e).args(["--vidro", &nome, &std::process::id().to_string()]).spawn().ok();
                 if filho.is_none() { return falha("nao consegui abrir o ajudante"); }
+                for b in 0..MAXB { m.n(fx(b, DONA)).store(0, Relaxed); }
             }
         }
-        let vez = m.n(VEZ).load(std::sync::atomic::Ordering::Acquire);
         let mut veio = false;
         for (id, p) in l {
             let ag = Instant::now();
+            let y0 = (p.q.top - t.top).max(0) as u32;
+            let Some(b) = bs.iter().position(|f| y0 >= f.0 && y0 < f.0 + f.1) else { continue };
+            if !teste && m.n(fx(b, DONA)).load(std::sync::atomic::Ordering::Acquire) != (bs[b].0 << 16 | bs[b].1) { continue; } // ainda e a imagem de outra faixa
+            let vez = m.n(fx(b, VEZ)).load(std::sync::atomic::Ordering::Acquire);
             let e = est.entry(id).or_insert(Estado { cru: vec![], ped: None, vez: ag - Duration::from_secs(9), visto: u32::MAX });
             let outro = e.ped.as_ref().is_none_or(|v| (v.q, v.raio, v.deita) != (p.q, p.raio, p.deita));
             if !outro && (e.visto == vez && !teste || e.vez.elapsed().as_millis() < p.ms as u128) { continue; }
@@ -182,7 +219,7 @@ fn rodar() {
             let _ = (tw, th, w, h);
             (e.vez, e.visto) = (ag, vez);
             if !outro && e.cru[..] == f.px[..] { continue; }
-            if DA.swap(1, Relaxed) == 0 { crate::casca::log(&format!("vidro ao vivo: funcionando, {:.1} ms por leitura", m.n(GASTO).load(Relaxed) as f64 / 1000.0)); }
+            if DA.swap(1, Relaxed) == 0 { crate::casca::log(&format!("vidro ao vivo: funcionando, {:.1} ms por leitura", m.n(fx(b, GASTO)).load(Relaxed) as f64 / 1000.0)); }
             if id == 1 && provas < 6 && !teste && nasceu.elapsed().as_secs() >= 3 { provas += 1; if let Some(d) = pula(&f, q) { if provas == 1 { crate::casca::log(&format!("vidro ao vivo: diferenca para o print {d:.1}")); } if d < 0.4 { iguais += 1; } } if iguais >= 5 { return falha("a lupa nao pula a barra"); } }
             e.cru.clear(); e.cru.extend_from_slice(&f.px);
             let o = (q.left, q.top);
@@ -193,7 +230,13 @@ fn rodar() {
             veio = true;
         }
         if veio { crate::casca::avisar(crate::casca::Ev::Fundo); }
-        if conta.elapsed().as_secs() >= 300 { crate::casca::log(&format!("vidro ao vivo: {} mudancas, {:.1} ms por leitura", vez, m.n(GASTO).load(Relaxed) as f64 / 1000.0)); conta = Instant::now(); }
+        if conta.elapsed().as_secs() >= 300 { crate::casca::log(&format!("vidro ao vivo: {}", bs.iter().enumerate().map(|(b, f)| format!("{} linhas em {:.1} ms", f.1, m.n(fx(b, GASTO)).load(Relaxed) as f64 / 1000.0)).collect::<Vec<_>>().join(", "))); conta = Instant::now(); }
         std::thread::sleep(Duration::from_millis(if veio { 4 } else { 8 }));
     }
 }
+#[cfg(test)] mod t { use super::*; #[test] fn junta() {
+    let t = RECT { left: 0, top: 0, right: 1920, bottom: 1080 };
+    let p = |a: i32, b: i32, ms: u32| (0u32, Pedido { q: RECT { left: 10, top: a, right: 300, bottom: b }, raio: 0, deita: None, fora: vec![], ms });
+    assert_eq!(faixas(&[p(930, 1080, 30), p(90, 260, 66), p(262, 380, 66)], t), vec![(64, 320, 66), (896, 184, 30)]);
+    assert_eq!(faixas(&[p(0, 60, 30), p(200, 230, 30), p(500, 520, 30), p(900, 910, 20)], t).len(), 3);
+} }

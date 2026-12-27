@@ -1,13 +1,13 @@
 {
- "versao": "5.11.1",
- "sha256": "ae28ce6db4f58d10e4ad2e0f83a711b2779c76e1aaccd235cb7501ea84a2644b",
- "tamanho": 7510016,
+ "versao": "5.11.3",
+ "sha256": "e088f3b7e6e95f86de296e5c2cf928bd8e847a7edab4c779e2fdc49a81648efa",
+ "tamanho": 7529984,
  "novidades": [
-  "Seis versões do PC inteiro, com barra de vidro que ondula com a música",
+  "Seis versões do PC inteiro, com barra de vidro que ondula com o som",
   "Vidro ao vivo: mostra na hora o que passa atrás",
   "Player, calendário, volume e rede direto na barra",
   "Ícones de fora e papéis do Wallpaper Engine em .zip",
-  "Print: puxe os cantos para mudar o tamanho",
+  "Equalizador e Boost com mais reserva de som, para não estalar",
   "Correções para programas que não abriam com a barra do Windows escondida"
  ]
 }

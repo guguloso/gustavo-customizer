@@ -1,7 +1,7 @@
 //! Paineis que nascem da barra de baixo: o player inteiro e o calendario, sem depender da ilha.
 use crate::central::{self, Tela};
 use crate::midia::{self, Est};
-use crate::{ic, monitores as mon, reforco, ui::*};
+use crate::{ic, reforco, ui::*};
 use std::sync::{atomic::{AtomicI32, Ordering::Relaxed}, Mutex};
 use windows::Win32::System::SystemInformation::GetLocalTime;
 
@@ -31,14 +31,14 @@ pub fn sob(tipo: u8, p: (f32, f32)) -> Option<&'static str> {
 /// Arrastando a musica ou o volume.
 pub fn puxar(n: &str, p: (f32, f32)) {
     if n == "pos" { let q = trilho(); *POS.lock().unwrap() = Some(((p.0 - q.x) / q.w).clamp(0.0, 1.0)); }
-    if n == "vol" { let q = volume(); mon::som(mon::Som::Por((((p.0 - q.x - 9.0) / (q.w - 18.0)).clamp(0.0, 1.0) * 100.0).round() as i32)); }
+    if n == "vol" { let q = volume(); reforco::por_volume((((p.0 - q.x - 9.0) / (q.w - 18.0)).clamp(0.0, 1.0) * 100.0).round() as i32); }
 }
 pub fn soltar(c: &mut crate::casca::Casca) { if let Some(v) = POS.lock().unwrap().take() { let t = c.ilha.duracao() * v as f64; if t >= 0.0 { c.ilha.ir(t); midia::manda(midia::Cmd::Ir(t)); } } }
 /// Um botao foi clicado.
 pub fn tocar(c: &mut crate::casca::Casca, n: &str) {
     match n {
         "ant" => midia::manda(midia::Cmd::Ant), "prox" => midia::manda(midia::Cmd::Prox), "tocar" => midia::manda(midia::Cmd::Tocar),
-        "mudo" => mon::som(mon::Som::Mudo),
+        "mudo" => reforco::mudo(),
         "boost" | "eq" => c.fazer(n),
         "som" => { c.dock.da_musica(); let x = c.topo.centro(7); c.abrir_painel(2, x); }
         "mes_ant" => { MES.fetch_sub(1, Relaxed); } "mes_prox" => { MES.fetch_add(1, Relaxed); }
@@ -87,7 +87,7 @@ pub fn pintar(u: &mut Ui, tipo: u8, t: &Tela, eq: &str, w: f32, h: f32) {
         u.escala(0.0, 0.0, 1.0);
     }
     // volume
-    let v = mon::VOL.load(Relaxed);
+    let v = reforco::volume(); // so da musica; o do PC fica no botao de som da barra
     let q = volume();
     let cy = q.y + q.h / 2.0;
     u.ico_c(X + 13.0, cy, 21.0, if v == 0 { ic::L_SOM_M } else if v < 40 { ic::L_SOM_B } else { ic::L_SOM }, Cor(BR, 0.92));

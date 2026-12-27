@@ -559,7 +559,7 @@ impl Casca {
         }
         if k.starts_with("mostra_") || k == "vidro" || k == "solido" || k == "barra_opac" || k == "alttab" || k == "tecla_win" || k == "print_win" || k == "ver_bandeja" || k == "dock_bandeja" { self.mostrar(); }
         if ["modo", "acento"].contains(&k) { self.vestir(); }
-        if ["dock_forma", "dock_hora", "dock_som", "dock_rede", "dock_bandeja", "dock_sino", "dock_busca", "dock_lado"].contains(&k) { self.dock.recarregar(&self.cfg); }
+        if ["dock_forma", "dock_hora", "dock_som", "dock_rede", "dock_bandeja", "dock_sino", "dock_busca", "dock_ctrl", "dock_lado"].contains(&k) { self.dock.recarregar(&self.cfg); }
         if ["dock_forma", "ilha_lugar", "ilha_mostra", "dock_tam", "dock_baixo", "dock_lado", "dock_onda", "mostra_barra", "mostra_dock", "barra_alt", "barra_folga"].contains(&k) { self.medir(); self.mostrar(); }
         if ["dock_forma", "vidro_tipo", "vidro_borrao", "vidro", "solido"].contains(&k) { self.dock.sumir(); } // volta sozinho, com uma foto nova do que esta atras
         if k.starts_with("eq") { crate::reforco::por_eq(&crate::reforco::eq_de(&self.cfg)); }

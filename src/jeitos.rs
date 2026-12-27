@@ -16,7 +16,7 @@ pub const LISTA: &[Jeito] = &[
 pub const WIDGETS: &[&str] = &["Hora de vidro", "Clima de vidro", "Calendário de vidro", "Ponteiros de vidro", "Música de vidro"];
 /// O que pertence a versao. Os de baixo passam de uma para a outra na primeira vez; os outros comecam do padrao.
 const DELA: &[&str] = &["mostra_barra", "mostra_ilha", "barra_alt", "barra_forma", "barra_folga", "barra_canto", "barra_cor", "barra_cor2", "barra_opac", "barra_borda", "barra_texto", "relogio_barra",
-    "dock_forma", "dock_tam", "dock_zoom", "dock_vao", "dock_baixo", "dock_canto", "dock_cor", "dock_cor2", "dock_borda", "dock_opac", "dock_ponto", "dock_mouse", "dock_lado", "dock_lixeira", "dock_onda", "dock_hora", "dock_bolha", "dock_onda_alto", "dock_mus_capa", "musica_no_dock", "mus_gira", "mus_abre", "dock_som", "dock_rede", "dock_bandeja", "dock_sino", "dock_busca",
+    "dock_forma", "dock_tam", "dock_zoom", "dock_vao", "dock_baixo", "dock_canto", "dock_cor", "dock_cor2", "dock_borda", "dock_opac", "dock_ponto", "dock_mouse", "dock_lado", "dock_lixeira", "dock_onda", "dock_hora", "dock_bolha", "dock_onda_alto", "dock_mus_capa", "musica_no_dock", "mus_gira", "mus_abre", "onda_pc", "dock_ctrl", "dock_som", "dock_rede", "dock_bandeja", "dock_sino", "dock_busca",
     "vidro_tipo", "vidro_borrao", "vidro_lente", "ilha_forma", "ilha_cor", "ilha_tinta", "ilha_tinta2", "ilha_borda", "ilha_texto", "ilha_opac", "ilha_lugar", "central_forma", "painel_cor", "painel_borda", "painel_opac", "painel_canto", "central_opac", "ilha_mostra", "barra_ordem", "visual", "visual_meu"];
 const PASSA: &[&str] = &["modo", "acento", "tema_segue", "vidro", "forca", "dock_esconder", "dock_nomes", "dock_programas", "dock_pulo"];
 
