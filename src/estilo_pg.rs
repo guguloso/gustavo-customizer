@@ -82,7 +82,7 @@ impl App {
         y + 54.0 * l.len() as f32 + 18.0
     }
     /// Reguas guardadas como fracao (0 a 1), mostradas em %.
-    fn fracoes(&mut self, u: &mut Ui, x: f32, y: f32, w: f32, l: &[(&'static str, i64, &str, &str)]) -> f32 {
+    pub fn fracoes(&mut self, u: &mut Ui, x: f32, y: f32, w: f32, l: &[(&'static str, i64, &str, &str)]) -> f32 {
         self.cartao(u, x, y, w, 54.0 * l.len() as f32);
         for (k, (c, pad, n, d)) in l.iter().enumerate() {
             let q = r(x, y + 54.0 * k as f32, w, 54.0);
@@ -134,7 +134,7 @@ impl App {
                 y + 44.0
             }
             1 => {
-                y = self.segs(u, x, y, w, &[("dock_lado", "Lugar", "", &[("baixo", "Embaixo"), ("esquerda", "Esquerda"), ("direita", "Direita")])]);
+                y = self.segs(u, x, y, w, &[("dock_lado", "Lugar", "", &[("baixo", "Embaixo"), ("cima", "Em cima"), ("esquerda", "Esquerda"), ("direita", "Direita")])]);
                 y = self.segs(u, x, y, w, &[("dock_mouse", "Ao passar o mouse", "", &[("lupa", "Lupa"), ("subir", "Subir"), ("luz", "Luz"), ("girar", "Girar"), ("nada", "Nada")]), ("dock_pulo", "Ao abrir um programa", "", &[("pular", "Pular"), ("crescer", "Crescer"), ("girar", "Girar"), ("piscar", "Piscar"), ("tremer", "Tremer"), ("nada", "Nada")])]);
                 y = self.cores(u, x, y, w, &[("dock_cor", "Cor do fundo", ""), ("dock_cor2", "Segunda cor", "Degradê para o outro lado"), ("dock_borda", "Borda", "Com um brilho em volta"), ("dock_ponto", "Marca dos abertos", "")]);
                 y = self.fracoes(u, x, y, w, &[("dock_opac", 60, "Opacidade do fundo", "0 deixa só os ícones")]);

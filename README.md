@@ -12,6 +12,10 @@ Windows 10 ou 11, 64 bits. Grátis e de código aberto.
 
 <table>
 <tr>
+<td width="50%" valign="top"><img src="imagens/versoes.jpg" alt="Versões"><br><b>Seis versões</b><br>O PC inteiro de outro jeito em um clique, e cada uma guarda os seus ajustes.</td>
+<td width="50%" valign="top"><img src="imagens/player.jpg" alt="Barra líquida"><br><b>Barra líquida</b><br>Vidro ao vivo que ondula com a música, com player, volume e calendário.</td>
+</tr>
+<tr>
 <td width="50%" valign="top"><img src="imagens/ilha.webp" alt="Dynamic Island"><br><b>Dynamic Island</b><br>Música, letra, clima e avisos no topo da tela.</td>
 <td width="50%" valign="top"><img src="imagens/leque.webp" alt="Papel de parede em um atalho"><br><b>Papel de parede em um atalho</b><br><code>Ctrl</code> <code>Alt</code> <code>W</code> abre o leque. Fotos, vídeos, cenas e páginas do Wallpaper Engine.</td>
 </tr>
@@ -101,7 +105,7 @@ Get-FileHash .\GustavoCustomizer-Setup.exe
 O resultado tem que ser:
 
 ```
-164313B30EE866CA87F6088906278428126F562F7309E4E5C36AC78BCFA2854B
+AE28CE6DB4F58D10E4AD2E0F83A711B2779C76E1AACCD235CB7501EA84A2644B
 ```
 
 </details>
@@ -110,6 +114,7 @@ O resultado tem que ser:
 <summary><b>O que vai para a internet</b></summary>
 
 - Letra da música: nome, artista e duração, para lrclib.net. Se não achar, também para NetEase, KuGou e lrcmux.dev. Dá para desligar cada um em **Letras**
+- Capa da música: só quando o player não manda a capa, o nome e o artista vão para a busca do iTunes e, se precisar, da Deezer
 - Plugins: só falam com os sites escritos no próprio plugin, e você vê a lista antes de ligar
 - Busca: "Pesquisar" abre o Google só quando você escolhe
 - Clima: a cidade, para open-meteo.com

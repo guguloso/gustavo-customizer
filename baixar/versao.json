@@ -1,10 +1,13 @@
 {
- "versao": "5.8.5",
- "sha256": "164313b30ee866ca87f6088906278428126f562f7309e4e5c36ac78bcfa2854b",
- "tamanho": 7101440,
+ "versao": "5.11.1",
+ "sha256": "ae28ce6db4f58d10e4ad2e0f83a711b2779c76e1aaccd235cb7501ea84a2644b",
+ "tamanho": 7510016,
  "novidades": [
-  "Avisos de gravação, clipe e print com animação nova, na cor do seu tema",
-  "O papel de parede não fica mais preso gastando processador",
-  "Atualizar não deixa mais um teste dos clipes travado"
+  "Seis versões do PC inteiro, com barra de vidro que ondula com a música",
+  "Vidro ao vivo: mostra na hora o que passa atrás",
+  "Player, calendário, volume e rede direto na barra",
+  "Ícones de fora e papéis do Wallpaper Engine em .zip",
+  "Print: puxe os cantos para mudar o tamanho",
+  "Correções para programas que não abriam com a barra do Windows escondida"
  ]
 }

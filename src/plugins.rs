@@ -1,17 +1,21 @@
 //! Plugins: um arquivo `.plugin` (JavaScript) que poe um item na barra, um widget na area de trabalho, ou os dois. O plugin nao desenha nada sozinho:
 //! ele devolve uma lista do que quer na tela e nos desenhamos. Roda isolado (sem arquivo, sem programa), e so fala com os sites que declarar no alto.
+use crate::win::Foto;
 use crate::{acoes, ajustes::dados, casca::*, ic, midia, papel, ui::*, win};
 use rquickjs::{CatchResultExt, Context, Runtime};
 use serde_json::{json, Map, Value};
 use std::{cell::Cell, collections::HashMap, path::PathBuf, rc::Rc, sync::{Arc, Mutex}, time::{Duration, Instant, SystemTime}};
+use windows::Win32::Graphics::Direct2D::ID2D1Bitmap;
 use windows::Win32::{Foundation::*, UI::WindowsAndMessaging::*};
 
 pub const EXT: &str = "plugin";
-const PRONTOS: &[(&str, &str)] = &[("Relógio", include_str!("../res/plugins/Relogio.js")), ("Tocando agora", include_str!("../res/plugins/Tocando agora.js")), ("Monitor do PC", include_str!("../res/plugins/Monitor do PC.js")), ("Calendário", include_str!("../res/plugins/Calendario.js")), ("Foco", include_str!("../res/plugins/Foco.js")), ("Dólar", include_str!("../res/plugins/Dolar.js"))];
+const PRONTOS: &[(&str, &str)] = &[("Relógio", include_str!("../res/plugins/Relogio.js")), ("Tocando agora", include_str!("../res/plugins/Tocando agora.js")), ("Monitor do PC", include_str!("../res/plugins/Monitor do PC.js")), ("Calendário", include_str!("../res/plugins/Calendario.js")), ("Foco", include_str!("../res/plugins/Foco.js")), ("Dólar", include_str!("../res/plugins/Dolar.js")), ("Hora de vidro", include_str!("../res/plugins/Hora de vidro.js")), ("Clima de vidro", include_str!("../res/plugins/Clima de vidro.js")), ("Calendário de vidro", include_str!("../res/plugins/Calendário de vidro.js")), ("Ponteiros de vidro", include_str!("../res/plugins/Ponteiros de vidro.js")), ("Música de vidro", include_str!("../res/plugins/Música de vidro.js"))];
 pub fn pasta() -> PathBuf { let p = std::env::current_exe().ok().and_then(|e| e.parent().map(|p| p.join("plugins"))).unwrap_or_else(|| dados().join("plugins")); if !p.is_dir() { let _ = std::fs::create_dir_all(&p); trazer_prontos(&p); } p }
 fn trazer_prontos(p: &std::path::Path) { for (n, s) in PRONTOS { let a = p.join(format!("{n}.{EXT}")); if !a.exists() { let _ = std::fs::write(a, s); } } }
 /// O guia, em portugues, ao lado dos plugins.
 pub fn guia() -> PathBuf { let p = pasta().join("Como fazer.txt"); let _ = std::fs::write(&p, include_str!("../res/plugins/Como.txt").replace("\r\n", "\n").replace('\n', "\r\n")); p }
+/// Um dos nossos, se ainda nao estiver na pasta.
+pub fn trazer_um(n: &str) { if let Some(p) = PRONTOS.iter().find(|p| p.0 == n) { let a = arquivo(n); if !a.exists() { let _ = std::fs::write(a, p.1); } } }
 pub fn trazer() { trazer_prontos(&pasta()); }
 pub fn arquivo(n: &str) -> PathBuf { pasta().join(format!("{n}.{EXT}")) }
 
@@ -20,7 +24,8 @@ fn guardado() -> PathBuf { dados().join("plugins.json") }
 pub fn hora() -> Option<SystemTime> { std::fs::metadata(guardado()).and_then(|m| m.modified()).ok() }
 pub fn ler() -> Value { std::fs::read_to_string(guardado()).ok().and_then(|s| serde_json::from_str::<Value>(&s).ok()).filter(|v| v.is_object()).unwrap_or(json!({})) }
 /// Muda uma coisa de um plugin. Rele antes de gravar: a barra e o app escrevem aqui.
-pub fn por(n: &str, k: &str, v: Value) { let mut j = ler(); if !j[n].is_object() { j[n] = json!({}); } j[n][k] = v; let t = dados().join("plugins.novo"); if std::fs::write(&t, serde_json::to_string_pretty(&j).unwrap()).is_ok() { let _ = std::fs::rename(t, guardado()); } }
+pub fn por(n: &str, k: &str, v: Value) { let mut j = ler(); if !j[n].is_object() { j[n] = json!({}); } j[n][k] = v; guardar(&j); }
+pub fn guardar(j: &Value) { let t = dados().join("plugins.novo"); if std::fs::write(&t, serde_json::to_string_pretty(j).unwrap()).is_ok() { let _ = std::fs::rename(t, guardado()); } }
 pub fn ligado(n: &str) -> bool { ler()[n]["on"] == true }
 fn memoria() -> PathBuf { dados().join("plugins_dados.json") }
 
@@ -57,7 +62,7 @@ let _tocou=false;const abrir=u=>{if(_tocou)_ac.push(['abrir',String(u)])},fazer=
 const c={ret:(x,y,l,a,o={})=>{_l.push(['r',x,y,l,a,o.canto||0,o.cor||'#ffffff',o.op??1,o.cor2||'',o.borda||''])},bola:(x,y,r,o={})=>{_l.push(['b',x,y,r,o.cor||'#ffffff',o.op??1])},
 linha:(x1,y1,x2,y2,o={})=>{_l.push(['l',x1,y1,x2,y2,o.grossura||2,o.cor||'#ffffff',o.op??1])},anel:(x,y,r,v,o={})=>{_l.push(['a',x,y,r,v,o.grossura||6,o.cor||'acento',o.op??1])},
 texto:(s,x,y,o={})=>{_l.push(['t',String(s),x,y,o.tamanho||14,o.peso||500,o.cor||'#ffffff',o.op??1,o.lado||'esquerda',o.largura||0])},icone:(n,x,y,o={})=>{_l.push(['i',String(n),x,y,o.tamanho||18,o.cor||'#ffffff',o.op??1])},
-capa:(x,y,l,o={})=>{_l.push(['c',x,y,l,o.canto??10,o.op??1])},fundo:(o={})=>{_l.push(['f',o.cor||'#17171b',o.op??0.72,o.canto??22,o.borda??0.12])},trilha:(p,o={})=>{_l.push(['p',p,o.grossura||2,o.cor||'acento',o.op??1])}};
+capa:(x,y,l,o={})=>{_l.push(['c',x,y,l,o.canto??10,o.op??1])},fundo:(o={})=>{_l.push(['f',o.cor||'#17171b',o.op??0.72,o.canto??22,o.borda??0.12])},vidro:(x,y,l,a,o={})=>{_l.push(['v',x,y,l,a,o.canto??22,o.cor||'',o.op??0.25])},trilha:(p,o={})=>{_l.push(['p',p,o.grossura||2,o.cor||'acento',o.op??1])}};
 const _dados=d=>{Object.assign(pc,d.pc);Object.assign(musica,d.musica);Object.assign(hora,d.hora);Object.assign(clima,d.clima);Object.assign(tema,d.tema);Object.assign(mouse,d.mouse);return ''};
 const _desenhar=x=>{t=x;_l=[];_f.widget(c);return JSON.stringify(_l.slice(0,600))};
 const _barra=x=>{t=x;let r=_f.barra();if(r===null||r===undefined)r='';if(typeof r!=='object')r={texto:String(r)};return JSON.stringify({texto:String(r.texto??''),cor:r.cor||'',icone:r.icone||''})};
@@ -97,7 +102,10 @@ impl Motor {
 fn cor_js(v: &Value, op: &Value) -> Cor { let s = v.as_str().unwrap_or(""); Cor(match s { "acento" => acento(), "texto" => if claro() { 0x141418 } else { 0xfffffe }, _ => crate::visual::hex(s).unwrap_or(0xffffff) }, op.as_f64().unwrap_or(1.0).clamp(0.0, 1.0) as f32) }
 fn icone_js(n: &str) -> char { match n { "tocar" => ic::PLAY, "pausar" => ic::PAUSE, "proxima" => ic::AVANCA, "anterior" => ic::VOLTA, "som" => ic::SOM, "mudo" => ic::SOM_M, "nota" => ic::L_NOTA, "sol" => ic::L_SOL, "lua" => ic::L_LUA, "cpu" => ic::CPU, "memoria" => ic::MEMORY, "rede" => ic::L_REDE, "bluetooth" => ic::L_BT, "energia" => ic::L_ENERGIA, "cadeado" => ic::L_CADEADO, "calculadora" => ic::L_CALC, "baixar" => ic::L_BAIXAR, "ajustes" => ic::L_AJUSTES, "paleta" => ic::L_PALETA, "tela" => ic::L_TELA, "sino" => ic::SINO, "lupa" => ic::LUPA_B, "globo" => ic::GLOBO, "coracao" => ic::CORACAO_C, "imagem" => ic::IMAGEM, "lixeira" => ic::TRASH, "varinha" => ic::VARINHA, _ => ic::PILL } }
 /// Desenha a lista que o plugin devolveu dentro de `q` (que tem o tamanho dele vezes `k`).
-pub fn desenhar(u: &mut Ui, l: &[Value], q: R, k: f32, capa: Option<&windows::Win32::Graphics::Direct2D::ID2D1Bitmap>) {
+pub fn desenhar(u: &mut Ui, l: &[Value], q: R, k: f32, capa: Option<&ID2D1Bitmap>) { desenhar_com(u, l, q, k, capa, &[]) }
+/// `vid`: os vidros ja prontos, na ordem em que aparecem na lista. Sem eles (na previa) o vidro e so um tom claro.
+fn desenhar_com(u: &mut Ui, l: &[Value], q: R, k: f32, capa: Option<&ID2D1Bitmap>, vid: &[Option<ID2D1Bitmap>]) {
+    let mut nv = 0;
     let fx = std::mem::replace(&mut u.fixo, true);
     u.recortar(q);
     for v in l {
@@ -106,6 +114,13 @@ pub fn desenhar(u: &mut Ui, l: &[Value], q: R, k: f32, capa: Option<&windows::Wi
         match v[0].as_str().unwrap_or("") {
             "f" => { let z = n(3) * k; u.ret(q, z, cor_js(&v[1], &v[2])); if n(4) > 0.0 { u.borda(q, z, Cor(0xffffff, n(4).min(1.0)), 1.0); } }
             "r" => { let a = r(x, y, n(3) * k, n(4) * k); let z = (n(5) * k).min(a.h / 2.0).max(0.0); if a.w <= 0.0 || a.h <= 0.0 { continue; } let (c1, c2) = (cor_js(&v[6], &v[7]), v[8].as_str().unwrap_or("")); if c2.is_empty() { u.ret(a, z, c1); } else { u.degrade(a, z, c1, cor_js(&v[8], &v[7]), false); } if v[9].as_str().is_some_and(|s| !s.is_empty()) { u.borda(a, z, cor_js(&v[9], &v[7]), 1.2); } }
+            "v" => {
+                let a = r(x, y, n(3) * k, n(4) * k);
+                if a.w < 4.0 || a.h < 4.0 { continue; }
+                let z = (n(5) * k).clamp(0.0, a.h / 2.0);
+                match vid.get(nv) { Some(Some(b)) => u.bmp2(b, a, None, 1.0), _ => { let c = v[6].as_str().filter(|s| !s.is_empty()).map_or(Cor(if claro() { 0xffffff } else { 0x24242c }, if claro() { 0.6 } else { 0.5 }), |_| cor_js(&v[6], &json!(0.6))); u.ret(a, z, c); u.borda(a, z, Cor(0xffffff, 0.25), 1.0); } }
+                nv += 1;
+            }
             "b" => u.bola(x, y, (n(3) * k).max(0.0), cor_js(&v[4], &v[5])),
             "l" => u.trilha(&[(x, y), (q.x + n(3) * k, q.y + n(4) * k)], cor_js(&v[6], &v[7]), n(5) * k),
             "a" => u.anel(x, y, (n(3) * k).max(1.0), n(5) * k, n(4).clamp(0.0, 1.0), cor_js(&v[6], &v[7])),
@@ -128,7 +143,7 @@ pub fn desenhar(u: &mut Ui, l: &[Value], q: R, k: f32, capa: Option<&windows::Wi
 
 // em uso, dentro da barra --------------------------------------------------------
 type Rede = Arc<Mutex<HashMap<String, (Instant, Option<String>, bool)>>>; // quando, resposta que ainda nao foi entregue, pedindo agora
-struct Um { nome: String, arq: Option<SystemTime>, val: String, m: Motor, f: Option<Folha>, esc: f32, trava: bool, l: Vec<Value>, ini: Instant, vez: Instant, falhas: u32, sites: Vec<String>, rede: Rede, texto: Value, puxa: Option<((i32, i32), (i32, i32), bool)>, alto: bool }
+struct Um { nome: String, arq: Option<SystemTime>, val: String, m: Motor, f: Option<Folha>, esc: f32, trava: bool, l: Vec<Value>, ini: Instant, vez: Instant, falhas: u32, sites: Vec<String>, rede: Rede, texto: Value, puxa: Option<((i32, i32), (i32, i32), bool)>, alto: bool, vid: Vec<Option<ID2D1Bitmap>>, chv: String, vivo: Option<(u32, Foto, (i32, i32))> }
 #[derive(Default)] pub struct Plugins { v: Vec<Um>, hora: Option<SystemTime>, olhou: Option<Instant>, erros: HashMap<String, String> }
 fn mem_de(n: &str) -> Value { std::fs::read_to_string(memoria()).ok().and_then(|s| serde_json::from_str::<Value>(&s).ok()).map_or(json!({}), |v| v[n].clone()) }
 pub fn erros() -> Value { std::fs::read_to_string(dados().join("plugins_erros.json")).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or(json!({})) }
@@ -147,7 +162,7 @@ impl Plugins {
             let c = &j[&n];
             let val = c["op"].to_string();
             let k = self.v.iter().position(|u| u.nome == n);
-            if let Some(k) = k { let u = &mut self.v[k]; u.trava = c["trava"] == true; let e = c["tam"].as_f64().unwrap_or(100.0) as f32 / 100.0; if (e - u.esc).abs() > 0.001 { u.esc = e.clamp(0.4, 3.0); u.lugar(c); } if u.arq == Some(h) && u.val == val { continue; } }
+            if let Some(k) = k { let u = &mut self.v[k]; u.trava = c["trava"] == true; let e = c["tam"].as_f64().unwrap_or(100.0) as f32 / 100.0; if (e - u.esc).abs() > 0.001 { u.esc = e.clamp(0.4, 3.0); u.lugar(c); } else if u.puxa.is_none() && c["x"].is_i64() { u.lugar(c); } if u.arq == Some(h) && u.val == val { continue; } }
             let r = std::fs::read_to_string(arquivo(&n)).map_err(|e| e.to_string()).and_then(|s| Motor::novo(&s, &c["op"], &mem_de(&n)).map(|m| (m, sites(&s))));
             match r {
                 Ok((m, sites)) => {
@@ -156,7 +171,7 @@ impl Plugins {
                     let (f, rede) = match velho { Some(v) => (v.f, v.rede), None => (None, Rede::default()) };
                     for r in rede.lock().unwrap().values_mut() { r.0 = Instant::now() - Duration::from_secs(3600); }
                     let f = m.widget.map(|_| f.unwrap_or_else(|| { let f = Folha::nova("Widget", false); unsafe { let _ = SetWindowPos(f.h, Some(HWND_NOTOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); let _ = SetWindowPos(f.h, Some(HWND_BOTTOM), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); } f }));
-                    let mut u = Um { nome: n.clone(), arq: Some(h), val, m, f, esc: (c["tam"].as_f64().unwrap_or(100.0) as f32 / 100.0).clamp(0.4, 3.0), trava: c["trava"] == true, l: vec![], ini: Instant::now(), vez: Instant::now() - Duration::from_secs(9), falhas: 0, sites, rede, texto: Value::Null, puxa: None, alto: false };
+                    let mut u = Um { nome: n.clone(), arq: Some(h), val, m, f, esc: (c["tam"].as_f64().unwrap_or(100.0) as f32 / 100.0).clamp(0.4, 3.0), trava: c["trava"] == true, l: vec![], ini: Instant::now(), vez: Instant::now() - Duration::from_secs(9), falhas: 0, sites, rede, texto: Value::Null, puxa: None, alto: false, vid: vec![], chv: String::new(), vivo: None };
                     u.lugar(c);
                     self.v.push(u);
                 }
@@ -166,7 +181,9 @@ impl Plugins {
     }
     pub fn itens(&self) -> Vec<(String, String, Option<u32>, Option<char>)> { self.v.iter().filter(|u| u.m.barra && u.falhas < 5).filter_map(|u| { let t: String = u.texto["texto"].as_str().unwrap_or("").chars().filter(|c| !c.is_control()).take(60).collect(); let i = u.texto["icone"].as_str().filter(|s| !s.is_empty()).map(icone_js); (!t.is_empty() || i.is_some()).then(|| (u.nome.clone(), t, crate::visual::hex(u.texto["cor"].as_str().unwrap_or("")), i)) }).collect() }
     pub fn dono(&self, h: isize) -> Option<usize> { self.v.iter().position(|u| u.f.as_ref().is_some_and(|f| f.h.0 as isize == h)) }
-    pub fn sumir(&mut self) { for u in &mut self.v { if let Some(f) = &mut u.f { f.mostrar(false); } } }
+    /// Rele as escolhas agora, sem esperar a proxima olhada.
+    pub fn ja(&mut self) { self.olhou = None; }
+    pub fn sumir(&mut self) { for k in 0..self.v.len() { crate::vivo::querer(100 + k as u32, None); } for u in &mut self.v { if let Some(f) = &mut u.f { f.mostrar(false); } } }
 }
 impl Um {
     fn lugar(&mut self, c: &Value) {
@@ -210,6 +227,29 @@ fn agir(c: &mut Casca, l: Vec<(String, String)>) {
         _ => {}
     } }
 }
+/// Muda quando o vidro precisa ser refeito: o cartao, o lugar dele, o papel de parede ou os ajustes.
+fn chave_vidro(l: &[Value], f: &Folha, k: f32, c: &crate::barra::Cfg, vez: u32) -> String {
+    let v: Vec<String> = l.iter().filter(|v| v[0] == "v").map(|v| v.to_string()).collect();
+    if v.is_empty() { return String::new(); }
+    crate::lente::olhar_mesa();
+    format!("{vez}|{}|{},{},{},{}|{k}|{}|{}|{}|{}|{}{}{}", v.join(""), f.x, f.y, f.w, f.a, crate::lente::mesa().map_or(0, |m| m.0), claro(), c.n("vidro_lente", 100), solido(), c.s("dock_cor", ""), c.s("dock_cor2", ""), c.f("dock_opac", 0.0))
+}
+fn vidros(u: &Ui, l: &[Value], f: &Folha, k: f32, c: &crate::barra::Cfg, vivo: Option<&(u32, Foto, (i32, i32))>) -> Vec<Option<ID2D1Bitmap>> {
+    let t = win::principal();
+    let m = vivo.filter(|v| v.2 == (f.x, f.y)).map(|v| (v.1.clone(), v.2)).or_else(|| crate::lente::mesa().map(|m| (m.1, (t.left, t.top))));
+    let e = f.esc();
+    l.iter().filter(|v| v[0] == "v").map(|v| {
+        let m = m.as_ref()?;
+        let n = |i: usize| v[i].as_f64().unwrap_or(0.0) as f32 * k * e;
+        let (w, h) = (n(3).round().clamp(0.0, 3000.0) as usize, n(4).round().clamp(0.0, 3000.0) as usize);
+        if w < 8 || h < 8 { return None; }
+        let cor = crate::visual::hex(v[6].as_str().unwrap_or("")).or_else(|| crate::visual::hex(&c.s("dock_cor", ""))).unwrap_or(if claro() { 0xffffff } else { 0x101016 });
+        let cor2 = crate::visual::hex(&c.s("dock_cor2", "")).unwrap_or(cor);
+        let op = if solido() { 1.0 } else if claro() { 0.55 } else { (v[7].as_f64().unwrap_or(0.25).clamp(0.0, 1.0) as f32).max(c.f("dock_opac", 0.0) as f32 * if crate::jeitos::liquida(c) { 0.86 } else { 0.0 }) };
+        let b = crate::lente::cartao(&m.0, (f.x - m.1.0 + n(1) as i32, f.y - m.1.1 + n(2) as i32), w, h, 1.0, n(5).max(0.0), &crate::lente::Vidro { tinta: (cor, cor2, op), lente: if solido() { 0.0 } else { c.n("vidro_lente", 100) as f32 / 100.0 }, brilho: 1.0, esc: e, sombra: 0.0 });
+        u.pronto(&b, w as u32, h as u32)
+    }).collect()
+}
 /// Chamado a cada volta da barra. Cada plugin no seu ritmo.
 pub fn quadro(c: &mut Casca) {
     let mut p = std::mem::take(&mut c.plug);
@@ -218,7 +258,13 @@ pub fn quadro(c: &mut Casca) {
     let mesa = win::da_mesa(win::frente());
     let coberto = !mesa && unsafe { IsZoomed(win::frente()) }.as_bool(); // janela maximizada por cima: ninguem ve, entao anda devagar
     let mut erros = vec![];
-    for u in &mut p.v {
+    for (id, u) in p.v.iter_mut().enumerate() {
+        let id = 100 + id as u32;
+        if let Some(n) = crate::vivo::nova(id) { u.vivo = Some((u.vivo.as_ref().map_or(1, |v| v.0 + 1), n.f, n.o)); u.vez -= Duration::from_secs(60); }
+        if let Some(f) = &u.f { // o fundo ao vivo, enquanto nada cobre o widget
+            let livre = !coberto && f.vis && crate::jeitos::lente(&c.cfg) && u.l.iter().any(|v| v[0] == "v") && [(4, 2, 2), (4, 1, 1), (4, 3, 1), (4, 1, 3), (4, 3, 3)].iter().all(|(d, a, b)| unsafe { WindowFromPoint(POINT { x: f.x + f.w * a / d, y: f.y + f.a * b / d }) } == f.h);
+            crate::vivo::querer(id, livre.then(|| crate::vivo::Pedido { q: RECT { left: f.x, top: f.y, right: f.x + f.w, bottom: f.y + f.a }, raio: 2, deita: None, fora: vec![f.h.0 as isize], ms: 66 }));
+        }
         if u.falhas >= 5 { if let Some(f) = &mut u.f { f.mostrar(false); } continue; }
         let q = u.m.widget.map_or(1.0, |w| w.2);
         let puxando = u.puxa.is_some();
@@ -239,11 +285,15 @@ pub fn quadro(c: &mut Casca) {
         if u.m.barra { match u.m.pedir(format!("_barra({t:.3})")) { Ok(s) => { let v = serde_json::from_str(&s).unwrap_or(Value::Null); if v != u.texto { u.texto = v; mudou = true; } } Err(e) => ruim = Some(e) } }
         if let (Some(_), Some(f)) = (u.m.widget, &mut u.f) {
             match u.m.pedir(format!("_desenhar({t:.3})")) {
-                Ok(s) => { let l: Vec<Value> = serde_json::from_str(&s).unwrap_or_default(); if l != u.l || f.suja || !f.vis { u.l = l;
+                Ok(s) => { let l: Vec<Value> = serde_json::from_str(&s).unwrap_or_default();
+                    let ch = chave_vidro(&l, f, u.esc, &c.cfg, u.vivo.as_ref().map_or(0, |v| v.0));
+                    let novo = ch != u.chv;
+                    if novo { u.vid = vidros(&c.ui, &l, f, u.esc, &c.cfg, u.vivo.as_ref()); u.chv = ch; }
+                    if novo || l != u.l || f.suja || !f.vis { u.l = l;
                     f.mostrar(true);
-                    let (l, k) = (&u.l, u.esc);
+                    let (l, k, vid) = (&u.l, u.esc, &u.vid);
                     let capa = c.ilha.tocando().and_then(|x| x.2.cloned());
-                    f.pintar(&mut c.ui, 0.016, |ui, w, h| { ui.ret(r(0.0, 0.0, w, h), 0.0, Cor(1, 0.006)); desenhar(ui, l, r(0.0, 0.0, w, h), k, capa.as_ref()); }); // o fundo quase invisivel recebe o mouse
+                    f.pintar(&mut c.ui, 0.016, |ui, w, h| { if !l.is_empty() { ui.ret(r(0.0, 0.0, w, h), 0.0, Cor(1, 0.006)); } desenhar_com(ui, l, r(0.0, 0.0, w, h), k, capa.as_ref(), vid); if ui.mouse.0 >= 0.0 { let (q, em) = (xis(w), xis(w).tem(ui.mouse)); let fx = std::mem::replace(&mut ui.fixo, true); let (x, y) = (q.x + q.w / 2.0, q.y + q.h / 2.0); ui.bola(x, y, 11.0, Cor(if em { 0xff453a } else { 0x1c1c1f }, 0.94)); ui.borda(r(x - 11.0, y - 11.0, 22.0, 22.0), 11.0, Cor(0xffffff, 0.28), 1.0); for s in [-1.0, 1.0] { ui.risco((x - 3.6, y - 3.6 * s), (x + 3.6, y + 3.6 * s), Cor(0xfffffe, 1.0), 1.7); } ui.fixo = fx; } }); // o fundo quase invisivel recebe o mouse
                     f.suja = false;
                 } }
                 Err(e) => ruim = Some(e),
@@ -259,19 +309,27 @@ pub fn quadro(c: &mut Casca) {
 }
 /// Clique num item que o plugin pos na barra.
 pub fn clicar(c: &mut Casca, n: &str) { let mut p = std::mem::take(&mut c.plug); let mut a = vec![]; if let Some(u) = p.v.iter_mut().find(|u| u.nome == n) { let _ = u.m.pedir("_tocar('cliqueBarra',0,0)".into()); u.vez -= Duration::from_secs(60); a = u.colher(); } c.plug = p; agir(c, a); }
+/// O X que tira o widget, no canto de cima, enquanto o mouse esta nele.
+fn xis(w: f32) -> R { r(w - 34.0, 8.0, 26.0, 26.0) }
+/// Tira da tela todos os widgets ligados.
+pub fn tirar_todos() -> usize { let mut j = ler(); let mut n = 0; if let Some(o) = j.as_object_mut() { for (_, v) in o.iter_mut() { if v["on"] == true && v["x"].is_number() { v["on"] = json!(false); n += 1; } } } if n > 0 { guardar(&j); } n }
 pub fn entrada(c: &mut Casca, k: usize, e: Ent, p: (f32, f32)) {
     let mut g = std::mem::take(&mut c.plug);
     let mut a = vec![];
     let mut menu = None;
+    let mut fora = None;
     if let Some(u) = g.v.get_mut(k) { let f = u.f.as_mut().unwrap(); match e {
         Ent::Baixa(Bt::E) => u.puxa = Some((cursor(), (f.x, f.y), false)),
         Ent::Move => {
+            let w = f.w as f32 / f.esc();
+            if f.mouse.0 < 0.0 || xis(w).tem(f.mouse) != xis(w).tem(p) { f.suja = true; u.vez -= Duration::from_secs(60); }
             f.mouse = p;
             if let Some((ini, de, andou)) = &mut u.puxa { let q = cursor(); let (dx, dy) = (q.0 - ini.0, q.1 - ini.1); if !u.trava && (*andou || dx.abs() + dy.abs() > 6) { *andou = true; let g = 8; let enc = |v: i32| (v + g / 2).div_euclid(g) * g; let (w, a) = (f.w, f.a); f.por(enc(de.0 + dx), enc(de.1 + dy), w, a); f.subir(); } }
         }
-        Ent::Sai => f.mouse = (-1.0, -1.0),
+        Ent::Sai => { f.mouse = (-1.0, -1.0); f.suja = true; u.vez -= Duration::from_secs(60); }
         Ent::Sobe(Bt::E) => if let Some((_, _, andou)) = u.puxa.take() {
             if andou { if !u.alto { unsafe { let _ = SetWindowPos(f.h, Some(HWND_BOTTOM), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); } } let (n, x, y) = (u.nome.clone(), f.x, f.y); por(&n, "x", json!(x)); por(&n, "y", json!(y)); }
+            else if xis(f.w as f32 / f.esc()).tem(p) { fora = Some(u.nome.clone()); }
             else { let _ = u.m.pedir(format!("_tocar('clique',{},{})", p.0 / u.esc, p.1 / u.esc)); u.vez -= Duration::from_secs(60); a = u.colher(); }
         },
         Ent::Sobe(Bt::D) => menu = Some((u.nome.clone(), u.trava)),
@@ -280,5 +338,6 @@ pub fn entrada(c: &mut Casca, k: usize, e: Ent, p: (f32, f32)) {
     } }
     c.plug = g;
     agir(c, a);
-    if let Some((n, t)) = menu { let q = cursor(); let (a, b, d) = (n.clone(), n.clone(), n.clone()); c.abrir_menu(q.0, q.1, false, vec![(format!("\u{1}{n}"), None), (String::new(), None), (if t { "Soltar para mover" } else { "Travar no lugar" }.into(), Some(Box::new(move |_| por(&a, "trava", json!(!t))))), ("Opções...".into(), Some(Box::new(move |c: &mut Casca| { let _ = std::fs::write(dados().join("plugin_abrir"), &b); c.pagina("plugins"); }))), (String::new(), None), ("Desligar".into(), Some(Box::new(move |_| por(&d, "on", json!(false)))))]); }
+    if let Some(n) = fora { por(&n, "on", json!(false)); c.plug.ja(); c.dizer("Widget tirado. Volta em Versões"); }
+    if let Some((n, t)) = menu { let q = cursor(); let (a, b, d) = (n.clone(), n.clone(), n.clone()); c.abrir_menu(q.0, q.1, false, vec![(format!("\u{1}{n}"), None), (String::new(), None), (if t { "Soltar para mover" } else { "Travar no lugar" }.into(), Some(Box::new(move |_| por(&a, "trava", json!(!t))))), ("Opções...".into(), Some(Box::new(move |c: &mut Casca| { let _ = std::fs::write(dados().join("plugin_abrir"), &b); c.pagina("plugins"); }))), (String::new(), None), ("Tirar da tela".into(), Some(Box::new(move |c: &mut Casca| { por(&d, "on", json!(false)); c.plug.ja(); }))), ("Tirar todos os widgets".into(), Some(Box::new(|c: &mut Casca| { tirar_todos(); c.plug.ja(); })))]); }
 }

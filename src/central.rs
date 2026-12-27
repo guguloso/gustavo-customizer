@@ -103,6 +103,10 @@ fn radios(bt: Option<bool>, aviao: Option<bool>) {
     if r().is_err() { BT.store(-1, Relaxed); AVIAO.store(-1, Relaxed); }
 }
 pub fn mudar_brilho(d: i32) { let v = BRILHO.load(Relaxed); if v < 0 { return; } let n = (v + d).clamp(0, 100); BRILHO.store(n, Relaxed); pede(Pede::Brilho(n)); }
+pub fn por_brilho(n: i32) { if BRILHO.load(Relaxed) < 0 { return; } BRILHO.store(n, Relaxed); pede(Pede::Brilho(n)); }
+pub fn brilho_agora() -> i32 { BRILHO.load(Relaxed) }
+/// Rede e Bluetooth (-1 quando o PC nao tem).
+pub fn conexoes() -> (bool, i32) { (REDE.load(Relaxed), BT.load(Relaxed)) }
 pub fn por_volume(p: (f32, f32)) { let q = volume(); mon::som(Som::Por((((q.y + q.h - p.1) / q.h).clamp(0.0, 1.0) * 100.0).round() as i32)); }
 
 /// O que cada botao faz. `true` fecha o painel.
@@ -111,6 +115,7 @@ pub fn tocar(c: &mut Casca, n: &'static str) -> bool {
     match n {
         "ant" => midia::manda(Cmd::Ant), "tocar" => midia::manda(Cmd::Tocar), "prox" => midia::manda(Cmd::Prox),
         "vol" => {}
+        "bri" => if BRILHO.load(Relaxed) < 0 { set("ms-settings:display"); return true; },
         "perturbe" => { let v = !c.cfg.b("perturbe", false); c.gravar(&[("perturbe", json!(v))]); c.mudou("perturbe"); }
         "bt" => match BT.load(Relaxed) { -1 => { set("ms-settings:bluetooth"); return true; } v => { BT.store(1 - v, Relaxed); pede(Pede::Bt(v == 0)); } },
         "aviao" => match AVIAO.load(Relaxed) { -1 => { set("ms-settings:network"); return true; } v => { AVIAO.store(1 - v, Relaxed); pede(Pede::Aviao(v == 0)); } },
@@ -129,20 +134,30 @@ pub fn depois(c: &mut Casca, n: &str) {
         "print" => acao("print"), "gravar" => acao("gravar"),
         "calc" => { acoes::abrir("calc.exe", ""); }
         "baixados" => { acoes::abrir("explorer.exe", "shell:Downloads"); }
-        "aparencia" => c.pagina("aparencia"),
+        "aparencia" => c.pagina("aparencia"), "versoes" => c.pagina("versoes"),
         _ => c.fazer(n), // rede, tarefas, ajustes, bloquear, energia
     }
 }
 
-pub struct Tela<'a> { pub mu: Option<(&'a midia::Faixa, &'a str, Option<&'a windows::Win32::Graphics::Direct2D::ID2D1Bitmap>)>, pub quieto: bool, pub ap: Option<&'static str>, pub k: f32, pub fundo: Option<&'a windows::Win32::Graphics::Direct2D::ID2D1Bitmap>, pub tinta: Option<u32> }
-pub fn pintar(u: &mut Ui, t: &Tela, w: f32, h: f32) {
-    let q = r(8.0, 8.0, w - 16.0, h - 16.0);
+pub struct Tela<'a> { pub mu: Option<(&'a midia::Faixa, &'a str, Option<&'a windows::Win32::Graphics::Direct2D::ID2D1Bitmap>)>, pub quieto: bool, pub ap: Option<&'static str>, pub k: f32, pub fundo: Option<&'a windows::Win32::Graphics::Direct2D::ID2D1Bitmap>, pub tinta: Option<u32>, pub pronto: bool }
+/// Sombra, vidro e contorno, iguais para as duas formas da central.
+pub fn fundo(u: &mut Ui, q: R, t: &Tela) {
+    if let (true, Some(b)) = (t.pronto, t.fundo) { // a lente ja vem com cor, brilho e borda
+        for k in 0..8 { let k = k as f32; u.borda(r(q.x - k, q.y - k * 0.6, q.w + 2.0 * k, q.h + 2.0 * k), 26.0 + k, Cor(1, 0.02 * (8.0 - k)), 1.4); }
+        u.bmp2(b, q, None, 1.0);
+        return;
+    }
     for k in 0..8 { let k = k as f32; u.ret(r(q.x - k, q.y - k * 0.6, q.w + 2.0 * k, q.h + 2.0 * k), 26.0 + k, Cor(1, 0.027)); }
     if let Some(b) = t.fundo { let p = u.tinta_foto(b, q, 1.0); u.ret_com(q, 26.0 * estilo().canto, p.as_ref()); }
     let es = estilo();
-    u.ret(q, 26.0 * es.canto, Cor(es.painel.unwrap_or(if claro() { 0xf2f2f6 } else { 0x16161a }), es.opac.unwrap_or(if t.fundo.is_some() { 0.62 } else { 0.96 })));
+    let op = es.opac.unwrap_or(if t.fundo.is_some() { 0.62 } else { 0.96 });
+    u.ret(q, 26.0 * es.canto, Cor(es.painel.unwrap_or(if claro() { 0xf2f2f6 } else { 0x16161a }), if t.fundo.is_some() { op } else { op.max(0.95) })); // sem a foto embacada, o que esta atras atrapalharia a leitura
     if let (Some(c), false) = (t.tinta, claro()) { u.ret(q, 26.0, Cor(c, 0.12)); }
     u.borda(q, 26.0, Cor(BR, 0.16), 1.0);
+}
+pub fn pintar(u: &mut Ui, t: &Tela, w: f32, h: f32) {
+    let q = r(8.0, 8.0, w - 16.0, h - 16.0);
+    fundo(u, q, t);
     let ac = acento();
     let sobre = if luz(ac) > 0.7 { 1 } else { 0xfffffe };
     let mo = u.mouse;

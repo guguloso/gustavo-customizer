@@ -98,13 +98,19 @@ fn ladrilho(u: &mut Ui, tm: (f32, (f32, f32, f32)), c1: Cor, c2: Cor, sombra: bo
 }
 /// Copia do icone verdadeiro do programa, para nao tirar dele a cada troca de cor.
 fn bruto(e: &str, lnk: &str) -> PathBuf { let q = if e.is_empty() || lnk.starts_with("shell:") || lnk.to_lowercase().ends_with(".url") { lnk } else { e }; let h = std::fs::metadata(q).and_then(|m| m.modified()).ok().and_then(|m| m.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs()); dados().join("icones").join(format!("b{:016x}.png", id(&format!("{}|{h}", q.to_lowercase())))) }
+/// O que a pessoa escolheu para este programa; sem escolha, o que o pacote de icones em uso tiver para ele.
+fn troca(cfg: &Cfg, e: &str, nome: &str, lnk: &str) -> Value {
+    if let Some(v) = cfg.v.get("icones").and_then(|v| v.get((if lnk.is_empty() { e } else { lnk }).to_lowercase())).filter(|v| !v.is_null()) { return v.clone(); }
+    let alvo = if e.is_empty() && lnk.to_lowercase().ends_with(".lnk") { win::alvo(Path::new(lnk)).unwrap_or_default() } else { e.to_string() };
+    crate::pacotes::achar(cfg, &alvo, nome).map_or(Value::Null, |p| { let h = p.metadata().and_then(|m| m.modified()).ok().and_then(|m| m.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs()); serde_json::json!({ "img": p.to_string_lossy(), "cru": cfg.b("icones_cru", true), "h": h }) })
+}
 #[derive(Default)] pub struct Tiles { feitos: HashMap<String, PathBuf> }
 impl Tiles {
     /// PNG pronto do programa. `tema` fixo ignora as trocas da pagina Icones.
     pub fn icone(&mut self, u: &mut Ui, cfg: &Cfg, e: &str, nome: &str, lnk: &str, tema_: Option<&str>) -> PathBuf {
         let nt = tema_.map(|t| t.to_string()).unwrap_or_else(|| em_uso(cfg));
         let (est, tin, _) = tema(&nt);
-        let troca = if tema_.is_none() { cfg.v.get("icones").and_then(|v| v.get((if lnk.is_empty() { e } else { lnk }).to_lowercase())).cloned().unwrap_or(Value::Null) } else { Value::Null };
+        let troca = if tema_.is_none() { troca(cfg, e, nome, lnk) } else { Value::Null };
         let hora = if e.is_empty() || e.starts_with(':') { 0 } else { std::fs::metadata(e).and_then(|m| m.modified()).ok().and_then(|m| m.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs()) };
         let ch = format!("7|{}|{nome}|{lnk}|{nt}|{troca}|{hora}", e.to_lowercase());
         if let Some(p) = self.feitos.get(&ch) { return p.clone(); }
@@ -118,7 +124,7 @@ impl Tiles {
     /// O mesmo desenho em 256 pontos, para a area de trabalho. `f` e o icone verdadeiro do atalho.
     pub fn grande(&self, u: &mut Ui, cfg: &Cfg, e: &str, nome: &str, lnk: &str, f: Option<Foto>) -> Option<Vec<u8>> {
         let (est, tin, _) = tema(&em_uso(cfg));
-        let troca = cfg.v.get("icones").and_then(|v| v.get((if lnk.is_empty() { e } else { lnk }).to_lowercase())).cloned().unwrap_or(Value::Null);
+        let troca = troca(cfg, e, nome, lnk);
         self.fazer(u, (256.0, MESA), f, e, nome, lnk, est, tin, &troca)
     }
     /// Pasta de papel azul, com a aba atras e a frente mais clara.
@@ -169,13 +175,26 @@ impl Tiles {
             return ladrilho(u, tm, a, z, som, false, |u, q| u.ico(q.x + q.w / 2.0, q.y + q.h / 2.0, q.w * 0.58, s, Cor(ink, 1.0)));
         }
         let bruto = (img.is_none() && pronta.is_none()).then(|| bruto(e, lnk));
-        let f = if let Some(a) = img { u.abrir_pontos(Some(a), &[]) } else if pronta.is_some() { pronta } else if let Some(g) = bruto.as_ref().filter(|g| g.exists()).and_then(|g| u.abrir_pontos(Some(&g.to_string_lossy()), &[])) { Some(g) } else if lnk.starts_with("shell:") || lnk.to_lowercase().ends_with(".url") { win::desenho_de(lnk).or_else(|| win::icone_arquivo(lnk)) } else if e.is_empty() { win::icone_arquivo(lnk) } else { win::icone(e, 256).or_else(|| win::icone_arquivo(if lnk.is_empty() { e } else { lnk })) };
+        let ico = img.filter(|a| a.to_lowercase().ends_with(".ico")).and_then(|a| win::icone(a, 256)); // o maior tamanho de dentro do .ico
+        let f = if ico.is_some() { ico } else if let Some(a) = img { u.abrir_pontos(Some(a), &[]) } else if pronta.is_some() { pronta } else if let Some(g) = bruto.as_ref().filter(|g| g.exists()).and_then(|g| u.abrir_pontos(Some(&g.to_string_lossy()), &[])) { Some(g) } else if lnk.starts_with("shell:") || lnk.to_lowercase().ends_with(".url") { win::desenho_de(lnk).or_else(|| win::icone_arquivo(lnk)) } else if e.is_empty() { win::icone_arquivo(lnk) } else { win::icone(e, 256).or_else(|| win::icone_arquivo(if lnk.is_empty() { e } else { lnk })) };
         if let (Some(g), Some(f)) = (&bruto, &f) { if !g.exists() { if let Some(p) = u.png(&f.px, f.w as u32, f.h as u32) { let _ = std::fs::write(g, p); } } } // trocar a cor depois nao precisa abrir o programa de novo
         let Some((f, (cx, cheio, lum))) = f.and_then(|f| caixa(&f).map(|c| (f, c))) else {
             let (a, z, ink, som) = cores(est, tin, 0x8a93a6, 0x565e70, W);
             let l = nome.chars().chain(b.chars()).next().unwrap_or('?').to_uppercase().to_string();
             return ladrilho(u, tm, a, z, som, false, |u, q| u.txt(q, &l, tm.0 * 0.48, 700, Cor(ink, 1.0), Al::C));
         };
+        if img.is_some() && troca["cru"] == true { // do jeito que o arquivo veio, sem moldura nem cor
+            let f = f.cortar(cx.x as i32, cx.y as i32, cx.w.ceil() as i32, cx.h.ceil() as i32).unwrap_or(f);
+            let (lado, g) = tm;
+            return u.em_foto(lado as u32, lado as u32, |u| {
+                let Some(b) = u.de_pontos(&f.px, f.w, f.h) else { return };
+                let t = lado * g.2 * 1.05;
+                let k = t / f.w.max(f.h) as f32;
+                let (w, h) = (f.w as f32 * k, f.h as f32 * k);
+                let (mx, my) = (lado * (g.0 + g.2 / 2.0), lado * (g.1 + g.2 / 2.0));
+                u.bmp2(&b, r(mx - w / 2.0, my - h / 2.0, w, h), None, 1.0);
+            });
+        }
         let bloco = (0.86..1.16).contains(&(cx.w / cx.h)) && cheio > 0.90; // ja e um quadrado: so ganha os cantos
         let c = if bloco { (0x2c2c30, 0x1c1c1f) } else if lum < 0.62 { (W, 0xe3e6ec) } else { (0x4a4d57, 0x25272d) };
         let f = f.cortar(cx.x as i32, cx.y as i32, cx.w.ceil() as i32, cx.h.ceil() as i32).unwrap_or(f);

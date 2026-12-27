@@ -114,9 +114,13 @@ fn nota(s: &str) {
     let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
     if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(p) { let _ = writeln!(f, "{:02}/{:02} {:02}:{:02}:{:02} {s}", t.wDay, t.wMonth, t.wHour, t.wMinute, t.wSecond); }
 }
+/// Por que a ultima capa nao veio: 1 o player nao pos nenhuma, 2 nao deu para ler.
+static SEM: AtomicU8 = AtomicU8::new(0);
 fn capa(p: &GlobalSystemMediaTransportControlsSessionMediaProperties) -> Option<Vec<u8>> {
     use windows::Storage::Streams::*;
-    let s = espera!(p.Thumbnail().ok()?.OpenReadAsync()).ok()?;
+    let Ok(t) = p.Thumbnail() else { SEM.store(1, Relaxed); return None };
+    SEM.store(2, Relaxed);
+    let s = espera!(t.OpenReadAsync()).ok()?;
     let n = s.Size().ok()? as u32;
     if n == 0 || n > 20 << 20 { return None; }
     let r = DataReader::CreateDataReader(&s.GetInputStreamAt(0).ok()?).ok()?;
@@ -124,6 +128,19 @@ fn capa(p: &GlobalSystemMediaTransportControlsSessionMediaProperties) -> Option<
     let mut b = vec![0u8; n as usize];
     r.ReadBytes(&mut b).ok()?;
     Some(b)
+}
+/// Capa pelo nome da musica, nas buscas publicas do iTunes e da Deezer. So quando o player nao manda a dele, e so se artista e titulo baterem.
+fn capa_da_rede(artista: &str, titulo: &str) -> Option<(&'static str, Vec<u8>)> {
+    if artista.is_empty() { return None; }
+    let um = artista.split([',', ';', '&']).next().unwrap_or(artista).trim(); // com varios artistas, o primeiro acha melhor
+    let q = crate::hub::url(&format!("{um} {}", limpar(titulo)));
+    let (a, t) = (chave(artista), chave(&limpar(titulo)));
+    let bate = |x: &serde_json::Value, y: &serde_json::Value| { let (x, y) = (chave(x.as_str().unwrap_or("")), chave(&limpar(y.as_str().unwrap_or("")))); !x.is_empty() && !y.is_empty() && !t.is_empty() && (a.contains(&x) || x.contains(&a)) && (t.contains(&y) || y.contains(&t)) };
+    let ler = |u: &str| -> Option<serde_json::Value> { serde_json::from_slice(&crate::papel::pedir("GET", u, "", &[], 1 << 20, &|_, _| ()).ok()?.corpo).ok() };
+    let baixa = |u: String| -> Option<Vec<u8>> { if !u.starts_with("https://") { return None; } crate::papel::pedir("GET", &u, "", &[], 4 << 20, &|_, _| ()).ok().map(|r| r.corpo).filter(|c| c.len() > 500) };
+    let itunes = || baixa(ler(&format!("https://itunes.apple.com/search?media=music&entity=song&country=BR&limit=8&term={q}"))?["results"].as_array()?.iter().find(|m| bate(&m["artistName"], &m["trackName"]))?["artworkUrl100"].as_str()?.replace("100x100", "300x300"));
+    let deezer = || baixa(ler(&format!("https://api.deezer.com/search?limit=8&q={q}"))?["data"].as_array()?.iter().find(|m| bate(&m["artist"]["name"], &m["title"]))?["album"]["cover_medium"].as_str()?.to_string());
+    itunes().map(|c| ("iTunes", c)).or_else(|| deezer().map(|c| ("Deezer", c)))
 }
 pub fn ligar() {
     let (tx, rx) = channel();
@@ -202,6 +219,8 @@ fn rodar(rx: &Receiver<Cmd>) -> windows::core::Result<()> {
     let mut pulo: Option<(f64, i64)> = None; // a pessoa mudou o tempo: ate o player contar de novo, vale o que ela escolheu
     let mut contada = (String::new(), String::new(), usize::MAX);
     let mut s: Option<Seguido> = None;
+    let mut tent = 0usize; // quantas vezes ja perguntou pela capa desta musica
+    let capas: Arc<Mutex<HashMap<(String, String), Option<Arc<Vec<u8>>>>>> = Default::default(); // achadas na internet quando o player nao manda
     let (mut f, mut linha, mut recapa, mut pedi) = (faixa(), -2, 0.0, (String::new(), String::new(), -1i64, 0.0f64));
     let (mut olhou, mut conferiu, mut sumiu, mut quer) = (0.0, 0.0, f64::MAX, None::<(bool, f64)>);
     // som de verdade: quando parou, ultima vez que o player disse que andou, quanto tempo a musica ficou presa, hora da ultima posicao
@@ -247,8 +266,21 @@ fn rodar(rx: &Receiver<Cmd>) -> windows::core::Result<()> {
                 if let Ok(p) = espera!(s.s.TryGetMediaPropertiesAsync()) {
                     let (t, a) = (p.Title().unwrap_or_default().to_string(), p.Artist().unwrap_or_default().to_string());
                     let trocou = t != f.titulo || a != f.artista || f.est == Est::Nada;
-                    if trocou { recapa = ag + 1.2; novidade = ag; } else if ag > recapa { recapa = 0.0; }
-                    n.capa = capa(&p).map(Arc::new).or(if trocou { None } else { n.capa });
+                    if trocou { recapa = ag + 1.2; novidade = ag; tent = 0; } else if ag > recapa { recapa = 0.0; }
+                    let mut veio = capa(&p);
+                    // a sessao que ja estava aberta as vezes fica com a resposta velha: pergunta por uma nova
+                    if veio.is_none() && tent > 0 && !trocou { veio = espera!(GlobalSystemMediaTransportControlsSessionManager::RequestAsync()).ok().and_then(|g| g.GetSessions().ok()).and_then(|l| l.into_iter().find(|x| x.SourceAppUserModelId().is_ok_and(|i| i.to_string() == s.id))).and_then(|x| espera!(x.TryGetMediaPropertiesAsync()).ok()).filter(|q| q.Title().is_ok_and(|x| x.to_string() == t)).and_then(|q| capa(&q)); if veio.is_some() { nota("capa: veio da sessao nova"); } }
+                    if veio.is_some() && tent > 1 { nota(&format!("capa: veio na tentativa {}", tent + 1)); }
+                    let veio = veio.map(Arc::new);
+                    n.capa = veio.clone().or(if trocou { None } else { n.capa });
+                    if veio.is_none() && !t.is_empty() { // o player ainda nao tem a capa: pergunta de novo logo, sem esperar 30 segundos
+                        const DAQUI: [f64; 9] = [0.25, 0.35, 0.5, 0.8, 1.2, 2.0, 3.0, 5.0, 8.0];
+                        if tent < DAQUI.len() { recapa = ag + DAQUI[tent]; tent += 1; }
+                        if (tent == 3 || tent == 8) && n.capa.is_none() {
+                            let (l, ch, sem) = (capas.clone(), (a.clone(), t.clone()), SEM.load(Relaxed));
+                            if !matches!(l.lock().unwrap().get(&ch), Some(Some(_))) { std::thread::spawn(move || { let c = capa_da_rede(&ch.0, &ch.1); nota(&format!("capa: o player {}; {}", if sem == 1 { "nao mandou" } else { "mandou uma que nao abre" }, c.as_ref().map_or("tambem nao achei na internet".to_string(), |c| format!("achei na {}", c.0)))); let mut l = l.lock().unwrap(); if l.len() > 40 { l.clear(); } l.insert(ch, c.map(|c| Arc::new(c.1))); }); }
+                        }
+                    }
                     if trocou { nota("musica nova"); pulo = None; n.preso = false; n.ajuste = crate::letras::ajuste(&a, &t); n.letra = Arc::default(); linha = -2; b |= TEMPO; perdido = 0.0; andou = 0.0; mudo_em = f64::MAX; }
                     (n.titulo, n.artista) = (t, a);
                 }
@@ -274,6 +306,7 @@ fn rodar(rx: &Receiver<Cmd>) -> windows::core::Result<()> {
                     if !n.preso && ag - mudo_em > 3.0 && ag - andou > 8.0 { let volta = (ag - mudo_em).min(4.0); n.base = (n.base + mudo_em.max(ag - volta) - n.quando).max(0.0); n.quando = ag - volta; n.preso = true; nota(&format!("sem som ha {:.0} s com o player dizendo que toca (parado em {:.0} s)", ag - mudo_em, n.base)); }
                 }
             }
+            if n.capa.is_none() { if let Some(Some(c)) = capas.lock().unwrap().get(&(n.artista.clone(), n.titulo.clone())) { n.capa = Some(c.clone()); } }
             let ch = (n.artista.clone(), n.titulo.clone(), (n.dur / 2.0).round() as i64); // a duracao pode chegar depois: muda a chave e procura de novo
             if !n.titulo.is_empty() {
                 if let Some((l, de)) = letras.lock().unwrap().get(&ch) { n.letra = l.clone(); if (&contada.0, &contada.1, contada.2) != (&ch.0, &ch.1, l.len()) { contada = (ch.0.clone(), ch.1.clone(), l.len()); contar(&n, de, Some(l.len())); } }

@@ -52,15 +52,30 @@ fn aviso(b: &[u8]) -> bool {
 }
 /// A barra de tarefas de verdade.
 pub fn real() -> Option<HWND> { unsafe { let mut a = None; loop { let h = FindWindowExW(None, a, w!("Shell_TrayWnd"), None).ok().filter(|h| !h.is_invalid())?; if win::titulo(h) != "GustavoBandeja" { return Some(h); } a = Some(h); } } }
+/// Entrega ao Windows, em ordem e noutra linha, o que ja respondemos.
+fn repassar(wp: WPARAM, b: &[u8]) {
+    static FILA: Mutex<Option<std::sync::mpsc::Sender<(usize, Vec<u8>)>>> = Mutex::new(None);
+    let mut f = FILA.lock().unwrap();
+    let t = f.get_or_insert_with(|| {
+        let (t, r) = std::sync::mpsc::channel::<(usize, Vec<u8>)>();
+        std::thread::spawn(move || for (w, b) in r { unsafe {
+            let c = COPYDATASTRUCT { dwData: 1, cbData: b.len() as u32, lpData: b.as_ptr() as *mut _ };
+            if let Some(d) = real() { SendMessageTimeoutW(d, WM_COPYDATA, WPARAM(w), LPARAM(&c as *const _ as isize), SMTO_ABORTIFHUNG, 1500, None); }
+        } });
+        t
+    });
+    let _ = t.send((wp.0, b.to_vec()));
+}
 extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
-        let passa = || { let mut r = 0; if let Some(d) = real() { SendMessageTimeoutW(d, m, wp, lp, SMTO_ABORTIFHUNG | SMTO_NOTIMEOUTIFNOTHUNG, 3000, Some(&mut r)); } LRESULT(r as isize) };
+        // quem manda a mensagem fica parado ate a resposta: nunca mais que um instante, mesmo com o Explorador ocupado
+        let passa = || { let mut r = 0; if let Some(d) = real() { SendMessageTimeoutW(d, m, wp, lp, SMTO_ABORTIFHUNG, 400, Some(&mut r)); } LRESULT(r as isize) };
         match m {
             WM_COPYDATA => {
                 let c = &*(lp.0 as *const COPYDATASTRUCT);
                 let b = if c.lpData.is_null() { &[][..] } else { std::slice::from_raw_parts(c.lpData as *const u8, c.cbData as usize) };
                 match c.dwData {
-                    1 => { let meu = aviso(b); let r = passa(); if meu { LRESULT(1) } else { r } }
+                    1 => { let meu = aviso(b); if meu { repassar(wp, b); LRESULT(1) } else { passa() } } // o icone ja esta anotado: o programa segue, o Windows recebe depois
                     3 if ON.load(Relaxed) => { let (x, y) = *LUGAR.lock().unwrap(); let p = |a: i32, b: i32| LRESULT(((b as u32 & 0xffff) << 16 | a as u32 & 0xffff) as isize); if n4(b, 4) == 2 { p(24, 24) } else { p(x, y) } } // onde abrir o menu
                     _ => passa(),
                 }

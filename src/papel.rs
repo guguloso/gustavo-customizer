@@ -197,25 +197,35 @@ fn copiar_pasta(de: &Path, para: &Path) -> std::io::Result<()> {
     Ok(())
 }
 /// Abre um .zip comum numa pasta. Nomes que tentam sair dela sao ignorados.
-pub fn abrir_zip(o: &Path, d: &Path) -> Result<(), String> {
-    let b = std::fs::read(o).map_err(|e| e.to_string())?;
-    let ruim = || "esse .zip está estragado ou tem senha".to_string();
+struct NoZip { nome: String, fl: usize, met: usize, cp: usize, un: usize, on: usize }
+fn ruim() -> String { "esse .zip está estragado ou tem senha".to_string() }
+fn indice(b: &[u8]) -> Option<Vec<NoZip>> {
     let n2 = |p: usize| b.get(p..p + 2).map(|x| u16::from_le_bytes([x[0], x[1]]) as usize);
     let n4 = |p: usize| b.get(p..p + 4).map(|x| u32::from_le_bytes([x[0], x[1], x[2], x[3]]) as usize);
-    let f = (b.len().saturating_sub(66_000)..b.len().saturating_sub(21)).rev().find(|p| b[*p..].starts_with(b"PK\x05\x06")).ok_or_else(ruim)?;
-    let (q, mut p) = (n2(f + 10).ok_or_else(ruim)?, n4(f + 16).ok_or_else(ruim)?);
-    let mut tot = 0usize;
+    let f = (b.len().saturating_sub(66_000)..b.len().saturating_sub(21)).rev().find(|p| b[*p..].starts_with(b"PK\x05\x06"))?;
+    let (q, mut p) = (n2(f + 10)?, n4(f + 16)?);
+    let mut l = vec![];
     for _ in 0..q {
-        let l = (|| Some((n2(p + 8)?, n2(p + 10)?, n4(p + 20)?, n4(p + 24)?, n2(p + 28)?, n2(p + 30)?, n2(p + 32)?, n4(p + 42)?)))().filter(|_| b[p..].starts_with(b"PK\x01\x02")).ok_or_else(ruim)?;
-        let (fl, met, cp, un, ln, ex, co, on) = l;
-        let nome = String::from_utf8_lossy(b.get(p + 46..p + 46 + ln).ok_or_else(ruim)?).replace('\\', "/");
+        if !b.get(p..)?.starts_with(b"PK\x01\x02") { return None; }
+        let (fl, met, cp, un, ln, ex, co, on) = (n2(p + 8)?, n2(p + 10)?, n4(p + 20)?, n4(p + 24)?, n2(p + 28)?, n2(p + 30)?, n2(p + 32)?, n4(p + 42)?);
+        let nome = String::from_utf8_lossy(b.get(p + 46..p + 46 + ln)?).replace('\\', "/");
         p += 46 + ln + ex + co;
-        if nome.ends_with('/') { continue; }
+        if !nome.ends_with('/') { l.push(NoZip { nome, fl, met, cp, un, on }); }
+    }
+    Some(l)
+}
+/// Nomes e tamanhos do que tem dentro, sem abrir nada.
+pub fn lista_zip(o: &Path) -> Option<Vec<(String, usize)>> { indice(&std::fs::read(o).ok()?).map(|l| l.into_iter().map(|n| (n.nome, n.un)).collect()) }
+pub fn abrir_zip(o: &Path, d: &Path) -> Result<(), String> {
+    let b = std::fs::read(o).map_err(|e| e.to_string())?;
+    let n2 = |p: usize| b.get(p..p + 2).map(|x| u16::from_le_bytes([x[0], x[1]]) as usize);
+    let mut tot = 0usize;
+    for NoZip { nome, fl, met, cp, un, on } in indice(&b).ok_or_else(ruim)? {
         let partes: Vec<&str> = nome.split('/').filter(|s| !s.is_empty() && *s != ".").collect();
         if partes.iter().any(|s| *s == ".." || s.contains(':')) || partes.is_empty() { continue; }
         tot += un;
         if tot > 4 << 30 { return Err("esse .zip é grande demais".into()); }
-        if fl & 1 != 0 { return Err(ruim()); }
+        if fl & 1 != 0 { return Err("esse .zip tem senha. Extraia e traga a pasta".into()); }
         let i = on + 30 + n2(on + 26).ok_or_else(ruim)? + n2(on + 28).ok_or_else(ruim)?;
         let c = b.get(i..i.checked_add(cp).ok_or_else(ruim)?).ok_or_else(ruim)?;
         let dados = match met { 0 => c.to_vec(), 8 => miniz_oxide::inflate::decompress_to_vec_with_limit(c, un).map_err(|_| ruim())?, _ => return Err("esse .zip usa um formato que não conheço".into()) };
@@ -225,46 +235,77 @@ pub fn abrir_zip(o: &Path, d: &Path) -> Result<(), String> {
     }
     Ok(())
 }
-/// Pasta com uma cena dentro, ate tres niveis abaixo.
-fn achar_cena(d: &Path, n: u32) -> Option<PathBuf> {
-    if d.join("project.json").is_file() || d.join("scene.pkg").is_file() || d.join("scene.json").is_file() { return Some(d.into()); }
-    if n == 0 { return None; }
-    std::fs::read_dir(d).ok()?.flatten().filter(|e| e.file_type().is_ok_and(|t| t.is_dir())).find_map(|e| achar_cena(&e.path(), n - 1))
+/// Todas as pastas com um papel dentro, e as fotos e videos soltos.
+fn achar_tudo(d: &Path, n: u32, cenas: &mut Vec<PathBuf>, soltos: &mut Vec<PathBuf>) {
+    if d.join("project.json").is_file() || d.join("scene.pkg").is_file() || d.join("scene.json").is_file() { cenas.push(d.into()); return; }
+    for e in std::fs::read_dir(d).into_iter().flatten().flatten() {
+        let p = e.path();
+        if e.file_name().to_string_lossy().starts_with('.') || e.file_name() == "__MACOSX" { continue; }
+        if p.is_dir() { if n > 0 { achar_tudo(&p, n - 1, cenas, soltos); } } else if tipo_de(&p).is_some() || ext(&p) == "pkg" { soltos.push(p); }
+    }
 }
-/// Traz uma cena que a pessoa ja tem em arquivo (pasta, .zip ou .pkg). Nao precisa do Wallpaper Engine.
+/// Traz o que houver num .zip ou numa pasta: uma cena, varias, ou fotos e videos.
+pub fn importar_varios(o: &Path) -> Result<Vec<Papel>, String> {
+    if !o.is_dir() && ext(o) != "zip" { return importar(o).map(|p| vec![p]); }
+    let base = pasta().join("cenas");
+    std::fs::create_dir_all(&base).map_err(|e| e.to_string())?;
+    let t = base.join(format!(".zip{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&t);
+    let de = if o.is_dir() { o.to_path_buf() } else { if let Err(e) = abrir_zip(o, &t) { let _ = std::fs::remove_dir_all(&t); return Err(e); } t.clone() };
+    let (mut cenas, mut soltos) = (vec![], vec![]);
+    achar_tudo(&de, 6, &mut cenas, &mut soltos);
+    let (mut l, mut erro) = (vec![], None);
+    for c in cenas.iter().take(200) {
+        // o nome da pasta, ou o do .zip quando ele e a propria cena
+        let n = if *c == t { o.file_stem() } else { c.file_name() }.unwrap_or_default().to_string_lossy().to_string();
+        match cena_de(c, &n) { Ok(p) => l.push(p), Err(e) => erro = Some(e) }
+    }
+    for a in soltos.iter().take(200) { match importar(a) { Ok(p) => l.push(p), Err(e) => erro = Some(e) } }
+    let _ = std::fs::remove_dir_all(&t);
+    if l.is_empty() { Err(erro.unwrap_or("não achei papel de parede aí dentro".into())) } else { Ok(l) }
+}
+/// Copia a pasta de uma cena para o acervo e confere se o motor abre.
+fn cena_de(o: &Path, nome: &str) -> Result<Papel, String> {
+    let base = pasta().join("cenas");
+    let d = (1..).map(|k| base.join(if k == 1 { limpo(nome) } else { format!("{} {k}", limpo(nome)) })).find(|p| !p.exists()).unwrap();
+    let r = copiar_pasta(o, &d).map_err(|e| e.to_string()).and_then(|_| pronta(&d, nome));
+    if r.is_err() { let _ = std::fs::remove_dir_all(&d); }
+    r
+}
+fn pronta(d: &Path, nome: &str) -> Result<Papel, String> {
+    if !d.join("project.json").is_file() { std::fs::write(d.join("project.json"), json!({ "title": nome, "type": "scene", "file": "scene.json" }).to_string()).map_err(|e| e.to_string())?; }
+    let p = projeto(d).ok_or("isso não parece um papel de parede")?;
+    if p.tipo == Tipo::Cena && !crate::cena::serve(d) { return Err("essa cena é 3D ou está incompleta, o motor próprio ainda não abre".into()); }
+    Ok(Papel { we: false, id: String::new(), ..p })
+}
+/// Traz uma cena que a pessoa ja tem em arquivo (pasta ou .pkg). Nao precisa do Wallpaper Engine.
 fn importar_cena(o: &Path) -> Result<Papel, String> {
     let er = |e: std::io::Error| e.to_string();
     let solto = ext(o) == "pkg";
-    let raiz = if ext(o) == "zip" || solto && o.parent().is_none_or(|d| !d.join("project.json").is_file()) { o.file_stem() } else { o.parent().and_then(|d| d.file_name()) }.unwrap_or_default().to_string_lossy().to_string();
+    let raiz = if solto && o.parent().is_none_or(|d| !d.join("project.json").is_file()) { o.file_stem() } else { o.parent().and_then(|d| d.file_name()) }.unwrap_or_default().to_string_lossy().to_string();
     let base = pasta().join("cenas");
     std::fs::create_dir_all(&base).map_err(er)?;
     let d = (1..).map(|k| base.join(if k == 1 { limpo(&raiz) } else { format!("{} {k}", limpo(&raiz)) })).find(|p| !p.exists()).unwrap();
     let r = (|| -> Result<Papel, String> {
-        if ext(o) == "zip" {
-            abrir_zip(o, &d)?;
-            let a = achar_cena(&d, 3).ok_or("não achei uma cena dentro desse .zip")?;
-            if a != d { let t = base.join(format!(".{}", std::process::id())); std::fs::rename(&a, &t).map_err(er)?; let _ = std::fs::remove_dir_all(&d); std::fs::rename(&t, &d).map_err(er)?; }
-        } else if solto && !o.with_file_name("project.json").is_file() {
+        if solto && !o.with_file_name("project.json").is_file() {
             std::fs::create_dir_all(&d).map_err(er)?;
             std::fs::copy(o, d.join("scene.pkg")).map_err(er)?;
         } else { copiar_pasta(o.parent().ok_or("caminho estranho")?, &d).map_err(er)?; }
-        if !d.join("project.json").is_file() { std::fs::write(d.join("project.json"), json!({ "title": raiz, "type": "scene", "file": "scene.json" }).to_string()).map_err(er)?; }
-        let p = projeto(&d).ok_or("isso não parece um papel de parede")?;
-        if p.tipo == Tipo::Cena && !crate::cena::serve(&d) { return Err("essa cena é 3D ou está incompleta, o motor próprio ainda não abre".into()); }
-        Ok(Papel { we: false, id: String::new(), ..p })
+        pronta(&d, &raiz)
     })();
     if r.is_err() { let _ = std::fs::remove_dir_all(&d); }
     r
 }
 /// Copia um arquivo do PC para o acervo.
 pub fn importar(o: &Path) -> Result<Papel, String> {
-    if matches!(ext(o).as_str(), "pkg" | "zip") || o.file_name().is_some_and(|n| n.eq_ignore_ascii_case("project.json")) { return importar_cena(o); }
+    if ext(o) == "zip" { return importar_varios(o)?.into_iter().next().ok_or("não achei papel de parede aí dentro".into()); }
+    if ext(o) == "pkg" || o.file_name().is_some_and(|n| n.eq_ignore_ascii_case("project.json")) { return importar_cena(o); }
     let tipo = tipo_de(o).ok_or("esse tipo de arquivo não serve de papel de parede")?;
     let d = livre(&o.file_stem().unwrap_or_default().to_string_lossy(), &ext(o));
     std::fs::copy(o, &d).map_err(|e| e.to_string())?;
     Ok(Papel { nome: d.file_stem().unwrap_or_default().to_string_lossy().into(), previa: PathBuf::new(), arq: d, tipo, we: false, id: String::new() })
 }
-fn limpo(nome: &str) -> String {
+pub fn limpo(nome: &str) -> String {
     let n: String = nome.chars().map(|c| if c.is_alphanumeric() || " -_.()".contains(c) { c } else { ' ' }).collect::<String>().split_whitespace().collect::<Vec<_>>().join(" ");
     if n.is_empty() { "papel".into() } else { n.chars().take(70).collect::<String>().trim_end_matches([' ', '.']).to_string() }
 }

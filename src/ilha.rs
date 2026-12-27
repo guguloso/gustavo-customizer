@@ -24,11 +24,31 @@ fn br(a: f32) -> Cor { Cor(W, a / 255.0) }
 pub struct Ilha {
     pub f: Folha, fx: Faixa, linha: i32, capa: Option<Foto>, vidro: Option<Foto>, bcapa: Option<ID2D1Bitmap>, bvidro: Option<ID2D1Bitmap>, tinta: Option<u32>, pub tempo: Option<Tempo>, hora: String,
     pub aberta: bool, pag: usize, aviso: Option<(Tipo, Instant)>, w: Fis, h: Fis, op: Fis, rol: Fis, tq: Toque, ap: Option<R>, chave: String, fase: f32, bots: Vec<(R, Bot)>, luz: f32, conta: u32, fecha: Option<Instant>, abre: Option<Instant>, roda: Instant, caps: bool, ult_eq: Instant, puxa: Option<(R, f32)>, eqz: Option<(usize, R)>,
+    fundo: f32, desce: f32, // onde o dock do alto termina, e quanto a ilha aberta desce para nao ficar atras dele
+    onde: u8, modo: u8, disc: bool, pode: bool, some: Fis, // `onde`: 0 alto da tela, 1 em cima da barra liquida, 2 embaixo dela. `modo`: 0 musica, 1 hora, 2 PC. `disc`: so aparece quando tem o que dizer
 }
 impl Ilha {
-    pub fn nova() -> Ilha { Ilha { f: Folha::nova("Ilha", false), fx: Default::default(), linha: -1, capa: None, vidro: None, bcapa: None, bvidro: None, tinta: None, tempo: None, hora: String::new(), aberta: false, pag: 0, aviso: None, w: Fis::nova(130.0, 460.0, 32.0), h: Fis::nova(h0(), 460.0, 32.0), op: Fis::nova(1.0, 260.0, 32.0), rol: Fis::nova(0.0, 170.0, 24.0), tq: Toque::novo(0.78), ap: None, chave: String::new(), fase: 0.0, bots: vec![], luz: -1.0, conta: 0, fecha: None, abre: None, roda: Instant::now(), caps: caps(), ult_eq: Instant::now(), puxa: None, eqz: None } }
-    pub fn posicionar(&mut self) { let (t, e) = (win::principal(), self.f.esc()); let w = (LARG * e) as i32; self.f.por(t.left + (t.right - t.left - w) / 2, t.top + (crate::topo::folga() * e).round() as i32, w, (ALT * e) as i32); }
-    fn forma(&self, notch: bool) -> R { r((LARG - self.w.v) / 2.0, if notch { 0.0 } else { 3.0 }, self.w.v, self.h.v) }
+    pub fn nova() -> Ilha { Ilha { f: Folha::nova("Ilha", false), fx: Default::default(), linha: -1, capa: None, vidro: None, bcapa: None, bvidro: None, tinta: None, tempo: None, hora: String::new(), aberta: false, pag: 0, aviso: None, w: Fis::nova(130.0, 460.0, 32.0), h: Fis::nova(h0(), 460.0, 32.0), op: Fis::nova(1.0, 260.0, 32.0), rol: Fis::nova(0.0, 170.0, 24.0), tq: Toque::novo(0.78), ap: None, chave: String::new(), fase: 0.0, bots: vec![], luz: -1.0, conta: 0, fecha: None, abre: None, roda: Instant::now(), caps: caps(), ult_eq: Instant::now(), puxa: None, eqz: None, fundo: 0.0, desce: 0.0, onde: 0, modo: 0, disc: false, pode: false, some: Fis::nova(0.0, 420.0, 36.0) } }
+    /// `dock`: onde a barra liquida termina e se a ilha fica por cima dela. `mostra`: o que ela traz quando esta parada.
+    pub fn posicionar(&mut self, dock: Option<(i32, bool)>, mostra: &str, alto: Option<i32>) {
+        let (t, e) = (win::principal(), self.f.esc()); let w = (LARG * e) as i32;
+        let onde = match dock { None => 0, Some((_, true)) => 1, _ => 2 };
+        let disc = onde > 0 || mostra == "avisos";
+        self.modo = match mostra { "hora" => 1, "pc" => 2, _ => 0 };
+        if (self.onde, self.disc) != (onde, disc) { (self.onde, self.disc) = (onde, disc); self.some.para(if disc { 0.0 } else { 1.0 }); self.f.op = 1.0; self.aviso = None; self.aberta = false; self.f.mostrar(self.pode && !disc); }
+        let y = match dock { None => t.top + (crate::topo::folga() * e).round() as i32, Some((y, true)) => y - (ALT * e) as i32, Some((y, _)) => y };
+        self.fundo = alto.filter(|_| onde == 0).map_or(0.0, |a| ((a - y) as f32 / e - 3.0).max(0.0));
+        self.f.por(t.left + (t.right - t.left - w) / 2, y, w, ((ALT + self.fundo) * e) as i32);
+    }
+    pub fn poder(&mut self, v: bool) { self.pode = v; if !self.disc { self.f.mostrar(v); } else if !v { self.some.para(0.0); self.f.mostrar(false); } }
+    fn forma(&self, notch: bool) -> R { let d = if self.disc { (1.0 - self.some.v) * 16.0 } else { 0.0 }; if self.onde == 1 { return r((LARG - self.w.v) / 2.0, ALT - 6.0 - self.h.v + d, self.w.v, self.h.v); } if self.disc { return r((LARG - self.w.v) / 2.0, if notch && self.onde == 0 { 0.0 } else { 4.0 } - d + self.baixa(), self.w.v, self.h.v); } r((LARG - self.w.v) / 2.0, if notch { 0.0 } else { 3.0 } + self.baixa(), self.w.v, self.h.v) }
+    /// Com o dock no alto, crescer empurra a ilha para baixo dele.
+    fn baixa(&self) -> f32 { let k = ((self.h.v - h0()) / 46.0).clamp(0.0, 1.0); self.desce * k * k * (3.0 - 2.0 * k) }
+    /// A area que mantem a ilha aberta: ela e o caminho do mouse da barra ate la.
+    fn caminho(&self, notch: bool) -> R { let q = self.forma(notch); if self.baixa() > 0.0 { r(q.x, 0.0, q.w, q.y + q.h) } else { q } }
+    pub fn duracao(&self) -> f64 { self.fx.dur }
+    pub fn ir(&mut self, t: f64) { self.fx.ir(t); }
+    pub fn junto_do_dock(&self) -> bool { self.onde > 0 || self.fundo > 0.0 && self.h.v > h0() + 1.0 }
     fn tem_letra(&self, c: &crate::barra::Cfg) -> bool { self.pag == 0 && self.fx.est != Est::Nada && c.b("letra", true) && self.fx.letra.len() > 1 }
     fn verso(&self) -> &str { if self.linha >= 0 { self.fx.letra.get(self.linha as usize).map_or("", |l| &l.1) } else { "" } }
     fn frase(&self, c: &crate::barra::Cfg) -> String { let v = self.verso(); if c.b("letra", true) && !v.is_empty() { v.into() } else { [self.fx.titulo.as_str(), self.fx.artista.as_str()].iter().filter(|s| !s.is_empty()).copied().collect::<Vec<_>>().join("  ·  ") } }
@@ -77,6 +97,14 @@ pub fn midia(c: &mut Casca) {
     let i = &mut c.ilha;
     let nova = n.capa.as_ref().map(|x| x.len()) != i.fx.capa.as_ref().map(|x| x.len()) || n.titulo != i.fx.titulo;
     if n.titulo != i.fx.titulo || n.artista != i.fx.artista { i.linha = -1; }
+    // a musica trocou e a capa nova ainda nao chegou: a de antes fica mais um pouco, em vez de piscar um simbolo vazio
+    if nova && n.capa.is_none() && n.est != Est::Nada && i.capa.is_some() {
+        i.fx = n;
+        let t = i.fx.titulo.clone();
+        c.em(2600, move |c| if c.ilha.fx.capa.is_none() && c.ilha.fx.titulo == t { let i = &mut c.ilha; (i.capa, i.vidro, i.tinta, i.bcapa, i.bvidro) = (None, None, None, None, None); pintar_barra(c); c.tema(); mudar(c); c.dock.f.suja = true; });
+        mudar(c);
+        return;
+    }
     if nova {
         i.capa = n.capa.as_ref().and_then(|b| c.ui.abrir_pontos(None, b)).and_then(|f| { let q = f.w.min(f.h); f.cortar((f.w - q) / 2, (f.h - q) / 2, q, q) }).map(|f| f.reduzir(160, 160));
         i.tinta = i.capa.as_ref().and_then(viva);
@@ -106,7 +134,8 @@ pub fn mudar(c: &mut Casca) {
         Some((Tipo::App { titulo, texto, .. }, _)) => (format!("app{titulo}{texto}"), 400.0, 86.0),
         Some((Tipo::Volume(_), _)) => ("volume".into(), 250.0, h0()), Some((Tipo::Caps(_), _)) => ("caps".into(), 250.0, h0()),
         None if i.aberta => { let (w, h) = TAM[i.pag]; (format!("pag{}", i.pag), w, h + if i.tem_letra(&c.cfg) { 84.0 } else { 0.0 }) }
-        None if i.fx.est != Est::Nada => { let t = i.frase(&c.cfg); let l = u.larg(&t, 12.0, 600) + 128.0; (format!("letra{t}"), l.clamp(230.0, c.cfg.n("ilha_larg", 520) as f32), h0()) }
+        None if i.modo == 2 => ("pc".into(), 236.0, h0()),
+        None if i.modo == 0 && i.fx.est != Est::Nada => { let t = i.frase(&c.cfg); let l = u.larg(&t, 12.0, 600) + 128.0; (format!("letra{t}"), l.clamp(230.0, c.cfg.n("ilha_larg", 520) as f32), h0()) }
         None => ("tempo".into(), u.larg(&relogio(), 13.0, 600) + if i.tempo.is_some() && c.cfg.b("clima", true) { 92.0 } else { 34.0 }, h0()),
     };
     if c.cfg.s("ilha_forma", "pilula") != "notch" && h == h0() { h -= 6.0; }
@@ -117,22 +146,24 @@ pub fn mudar(c: &mut Casca) {
     for f in [&mut i.w, &mut i.h] { f.k = k; f.c = a; }
     i.f.suja = true;
 }
-fn abrir(c: &mut Casca, v: bool) { if v != c.ilha.aberta { c.ilha.aberta = v; if v { c.ilha.aviso = None; c.ilha.pag = if c.ilha.fx.est != Est::Nada { 0 } else if c.ilha.tempo.is_some() { 1 } else { 2 }; } mudar(c); } }
-fn sobre(c: &Casca) -> bool { c.ilha.f.vis && c.ilha.forma(c.cfg.s("ilha_forma", "pilula") == "notch").dentro(-3.0).tem(c.ilha.f.cursor()) }
+fn abrir(c: &mut Casca, v: bool) { if v != c.ilha.aberta { c.ilha.aberta = v; if v { c.ilha.aviso = None; c.ilha.pag = if c.ilha.modo == 2 { 3 } else if c.ilha.modo == 0 && c.ilha.fx.est != Est::Nada { 0 } else if c.ilha.tempo.is_some() { 1 } else { 2 }; } mudar(c); } }
+/// Abre direto numa pagina (0 musica, 2 calendario), ou fecha se ja estava nela.
+pub fn abrir_na(c: &mut Casca, pag: usize) { if c.ilha.aberta && c.ilha.pag == pag { return abrir(c, false); } c.ilha.aberta = true; c.ilha.aviso = None; c.ilha.fecha = None; c.ilha.pag = pag; mudar(c); }
+fn sobre(c: &Casca) -> bool { crate::jeitos::liquida(&c.cfg) && c.dock.em_cima() || c.ilha.f.vis && c.ilha.caminho(c.cfg.s("ilha_forma", "pilula") == "notch").dentro(-3.0).tem(c.ilha.f.cursor()) }
 pub fn conferir(c: &mut Casca) {
     let t = relogio();
     if t != c.ilha.hora { c.ilha.hora = t; mudar(c); }
     let k = caps();
     if k != c.ilha.caps { c.ilha.caps = k; avisar(c, Tipo::Caps(k), 1500); }
     c.ilha.conta += 1;
-    if c.ilha.conta % 150 == 20 && c.cfg.s("ilha_cor", "musica") != "preta" && c.ilha.f.vis { c.ilha.luz = 0.0; c.ilha.f.suja = true; } // reflexo de luz a cada 30 segundos: a barra inteira redesenha enquanto ele passa
+    if c.ilha.conta % 150 == 20 && c.cfg.s("ilha_cor", "musica") != "preta" && c.ilha.f.vis && !c.ilha.disc { c.ilha.luz = 0.0; c.ilha.f.suja = true; } // reflexo de luz a cada 30 segundos: a barra inteira redesenha enquanto ele passa
     if c.ilha.aberta && c.ilha.fecha.is_none() && c.ilha.puxa.is_none() && c.ilha.eqz.is_none() && !sobre(c) { c.ilha.fecha = Some(Instant::now() + Duration::from_millis(200)); }
 }
 pub fn entrada(c: &mut Casca, e: Ent, p: (f32, f32)) {
     match e {
         Ent::Move if c.ilha.puxa.is_some() => { let q = c.ilha.puxa.unwrap().0; c.ilha.puxa = Some((q, ((p.0 - q.x) / q.w).clamp(0.0, 1.0))); c.ilha.fecha = None; c.ilha.f.suja = true; }
         Ent::Move if c.ilha.eqz.is_some() => { let (k, q) = c.ilha.eqz.unwrap(); por_faixa(c, k, 12.0 - ((p.1 - q.y) / q.h).clamp(0.0, 1.0) * 24.0); c.ilha.fecha = None; }
-        Ent::Move => { c.ilha.fecha = None; if !c.ilha.aberta && c.ilha.abre.is_none() { c.ilha.abre = Some(Instant::now() + Duration::from_millis(35)); } }
+        Ent::Move => { c.ilha.fecha = None; if !c.ilha.aberta && c.ilha.abre.is_none() && !c.ilha.disc { c.ilha.abre = Some(Instant::now() + Duration::from_millis(35)); } }
         Ent::Sai => { c.ilha.fecha = Some(Instant::now() + Duration::from_millis(260)); c.ilha.abre = None; }
         Ent::Baixa(Bt::E) if c.ilha.fx.dur > 2.0 && c.ilha.bots.iter().any(|b| matches!(b.1, Bot::Ir) && b.0.tem(p)) => { let q = c.ilha.bots.iter().find(|b| matches!(b.1, Bot::Ir)).unwrap().0; c.ilha.puxa = Some((q, ((p.0 - q.x) / q.w).clamp(0.0, 1.0))); c.ilha.f.suja = true; }
         Ent::Sobe(Bt::E) if c.ilha.puxa.is_some() => { let (_, v) = c.ilha.puxa.take().unwrap(); let t = c.ilha.fx.dur * v as f64; c.ilha.fx.ir(t); midia::manda(Cmd::Ir(t)); c.ilha.f.suja = true; }
@@ -169,7 +200,17 @@ fn zona_som(b: &[(R, Bot)]) -> Option<R> { let f = |s: bool| b.iter().find(|b| m
 fn mmss(s: f64) -> String { format!("{}:{:02}", s as i64 / 60, s as i64 % 60) }
 pub fn quadro(c: &mut Casca) -> bool {
     let ag = Instant::now();
-    if c.ilha.aviso.as_ref().is_some_and(|a| a.1 <= ag) { c.ilha.aviso = None; mudar(c); }
+    if c.ilha.h.v <= h0() + 1.0 { c.ilha.desce = if c.dock.oculto { 0.0 } else { c.ilha.fundo }; } // decide antes de abrir
+    // a capa vira imagem aqui, mesmo com a ilha escondida: o dock e os widgets tambem usam
+    if c.ilha.bcapa.is_none() && c.ui.pronta() { if let Some(b) = c.ilha.capa.as_ref().and_then(|f| c.ui.de_pontos(&f.px, f.w, f.h)) { c.ilha.bcapa = Some(b); c.dock.f.suja = true; if let Some(p) = &mut c.painel { p.f.suja = true; } } }
+    if c.ilha.disc { // some e aparece: o texto so sai depois que ela apagou
+        let i = &mut c.ilha;
+        let fica = i.pode && (i.aberta || i.aviso.as_ref().is_some_and(|a| a.1 > ag));
+        i.some.alvo = fica as u8 as f32;
+        if fica && !i.f.vis { i.some.v = 0.0; i.w.para(i.w.alvo); i.h.para(i.h.alvo); let _ = i.f.dt(); i.f.op = 0.0; i.f.mostrar(true); }
+        if !fica && i.f.vis && i.some.v < 0.03 { i.aviso = None; i.f.mostrar(false); i.some.para(0.0); }
+        if i.f.vis && i.some.v != i.some.alvo { i.f.suja = true; } else if let (true, Some(a)) = (i.f.vis && !i.aberta, &i.aviso) { let ms = a.1.saturating_duration_since(ag).as_millis() as u64 + 5; c.em_breve(ms); }
+    } else if c.ilha.aviso.as_ref().is_some_and(|a| a.1 <= ag) { c.ilha.aviso = None; mudar(c); }
     if c.ilha.puxa.is_none() && c.ilha.eqz.is_none() && c.ilha.fecha.is_some_and(|t| t <= ag) { c.ilha.fecha = None; if !sobre(c) { abrir(c, false); } }
     if c.ilha.abre.is_some_and(|t| t <= ag) { c.ilha.abre = None; if sobre(c) { abrir(c, true); } }
     crate::reforco::VENDO.store(c.ilha.aberta && (c.ilha.pag == 0 || c.ilha.pag == 4) && c.ilha.f.vis, std::sync::atomic::Ordering::Relaxed);
@@ -184,7 +225,8 @@ pub fn quadro(c: &mut Casca) -> bool {
     let dt = i.f.dt();
     if !i.f.vis { i.f.suja = false; i.luz = -1.0; return false; }
     if eq { i.fase += dt; }
-    let mut vivo = i.w.passo(dt, 0.05) | i.h.passo(dt, 0.05) | i.op.passo(dt, 0.015) | i.rol.passo(dt, 0.01) | i.tq.f.passo(dt, 0.002);
+    if i.disc { i.some.passo(dt, 0.004); i.f.op = i.some.v.clamp(0.0, 1.0); }
+    let mut vivo = (i.disc && i.some.v != i.some.alvo) | i.w.passo(dt, 0.05) | i.h.passo(dt, 0.05) | i.op.passo(dt, 0.015) | i.rol.passo(dt, 0.01) | i.tq.f.passo(dt, 0.002);
     let notch = c.cfg.s("ilha_forma", "pilula") == "notch";
     let modo = c.cfg.s("ilha_cor", "musica");
     if i.luz >= 0.0 {
@@ -274,7 +316,16 @@ impl Des<'_> {
     fn mini(&self, u: &mut Ui, q: R) {
         let cy = q.y + q.h / 2.0;
         let h = &self.i.hora;
-        if self.i.fx.est != Est::Nada {
+        if self.i.modo == 2 { // CPU, memoria e hora
+            for (k, (n, v)) in [("CPU", self.uso.cpu), ("RAM", self.uso.ram)].into_iter().enumerate() {
+                let x = q.x + 12.0 + k as f32 * 76.0;
+                u.anel(x + 6.0, cy, 6.0, 2.4, v / 100.0, if v > 85.0 { Cor(0xff453a, self.op) } else { self.b(235.0) });
+                u.txt(r(x + 17.0, q.y, 56.0, q.h), &format!("{n} {v:.0}%"), 11.5, 600, self.b(235.0), Al::E);
+            }
+            u.txt(r(q.x + q.w - 62.0, q.y, 48.0, q.h), h.get(h.len().saturating_sub(5)..).unwrap_or(""), 12.5, 600, self.b(245.0), Al::D);
+            return;
+        }
+        if self.i.modo == 0 && self.i.fx.est != Est::Nada {
             self.arte(u, r(q.x + 6.0, cy - 9.0, 18.0, 18.0), 5.0);
             u.txt(r(q.x + 32.0, q.y, q.w - 114.0, q.h), &self.i.frase(self.cfg), 12.0, 600, self.b(240.0), Al::C);
             u.txt(r(q.x + q.w - 78.0, q.y, 42.0, q.h), h.get(h.len().saturating_sub(5)..).unwrap_or(""), 12.0, 600, self.b(225.0), Al::D);

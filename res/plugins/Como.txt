@@ -18,6 +18,7 @@ WIDGET NA ÁREA DE TRABALHO
   c.ret(x, y, largura, altura, { canto, cor, cor2, borda, op })
   c.bola(x, y, raio, { cor, op })
   c.linha(x1, y1, x2, y2, { cor, grossura, op })
+  c.vidro(x, y, largura, altura, { canto, cor, op })     cartão de vidro que distorce o papel de parede
   c.trilha([[x, y], [x, y]], { cor, grossura, op })
   c.anel(x, y, raio, valor de 0 a 1, { cor, grossura, op })
   c.icone(nome, x, y, { tamanho, cor, op })

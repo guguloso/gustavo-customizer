@@ -196,7 +196,7 @@ fn refazer(c: &mut Alvo, g: u32) {
     if consertar(&velho, true) { return; }
     let _ = std::fs::create_dir_all(casa());
     let mut presos = vec![];
-    let est = crate::tiles::em_uso(&c.cfg);
+    let est = format!("{}|{}", crate::tiles::em_uso(&c.cfg), crate::pacotes::marca(&c.cfg));
     let mut t = vec![];
     let px = if casa().join("pasta1.ico").exists() { None } else { c.tiles.pasta(&mut c.ui) };
     let azul = guardar(&c.ui, "pasta1", px);

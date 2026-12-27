@@ -1,6 +1,6 @@
 #![windows_subsystem = "windows"]
 mod acoes; mod atualiza; mod janelinha; mod oficina; mod alttab; mod ajustes; mod apps; mod barra; mod basicos; mod bandeja; mod camada; mod clipador; mod mp4;
-mod visual; mod letras; mod anima; mod plugins; mod painel;
+mod visual; mod lente; mod onda; mod jeitos; mod cartoes; mod pacotes; mod vivo; mod mini; mod letras; mod anima; mod plugins; mod painel;
 mod yt;
 mod loja; mod reforco; mod espera; mod arrasta; mod limitador;
 mod tocador; mod captura; mod casca; mod cena; mod aparelhos; mod avisos_db; mod busca;
@@ -16,7 +16,7 @@ use windows::core::w;
 
 #[global_allocator] static MEM: quedas::Contado = quedas::Contado;
 pub const NOME: &str = "Gustavo Customizer";
-pub enum Msg { Pc(Box<pc::Pc>), Apps(Result<Vec<apps::App>, String>), Aviso(String, bool), Nova(atualiza::Nova), Temp(u64, u32), Removido(String, Result<(), String>), Fim, Papeis(Vec<papel::Papel>), Baixando(String), Teclas, Dock, Acorda, Clipes(paginas::clipes_pg::CMsg), Vis(paginas::visuais_pg::VMsg), Est(paginas::estilo_pg::EMsg), Mus(paginas::musicas_pg::MMsg), Hub(paginas::papel_pg::HubMsg) }
+pub enum Msg { Pc(Box<pc::Pc>), Apps(Result<Vec<apps::App>, String>), Aviso(String, bool), Nova(atualiza::Nova), Temp(u64, u32), Removido(String, Result<(), String>), Fim, Papeis(Vec<papel::Papel>), Pacote(String), Baixando(String), Teclas, Dock, Acorda, Clipes(paginas::clipes_pg::CMsg), Vis(paginas::visuais_pg::VMsg), Est(paginas::estilo_pg::EMsg), Mus(paginas::musicas_pg::MMsg), Hub(paginas::papel_pg::HubMsg) }
 #[derive(Clone)]
 pub struct Correio { tx: Sender<Msg>, h: isize }
 impl Correio {
@@ -60,6 +60,7 @@ fn main() {
     if arg.is_empty() && instala::sou_setup() { return janelinha::instalar(); }
     if !pagina && arg.first().is_some_and(|a| a == "--atualizar") { return janelinha::atualizar(); }
     if !pagina && arg.first().is_some_and(|a| a == "--oficina") { return oficina::processo(arg.get(1).map_or("", |s| s)); }
+    if !pagina && arg.first().is_some_and(|a| a == "--vidro") { if let (Some(n), Some(p)) = (arg.get(1), arg.get(2).and_then(|p| p.parse().ok())) { vivo::ajudante(n, p); } return; }
     if !pagina && arg.first().is_some_and(|a| a == "--avisos") { return monitores::leitor(); }
     if !pronta { instala::preparar(pagina || !arg.iter().any(|a| a == "--barra" || a == "--vigia" || a == "--desfazer")); }
     if !pagina && arg.first().is_some_and(|a| a == "--desfazer") { std::process::exit(paginas::desfazer_tudo() as i32); }
@@ -103,6 +104,9 @@ fn main() {
         if arg.iter().any(|a| a == "--opcoes") { let _ = PostMessageW(Some(h), WM_APP, WPARAM(1), LPARAM(0)); }
         let escuro = 1i32;
         let _ = DwmSetWindowAttribute(h, DWMWA_USE_IMMERSIVE_DARK_MODE, &escuro as *const _ as *const _, 4);
+        // arrastar arquivos para dentro da janela, mesmo com o app como administrador
+        windows::Win32::UI::Shell::DragAcceptFiles(h, true);
+        for m in [WM_DROPFILES, 0x0049, WM_COPYDATA] { let _ = ChangeWindowMessageFilterEx(h, m, MSGFLT_ALLOW, None); }
         let _ = DwmExtendFrameIntoClientArea(h, &MARGINS { cxLeftWidth: 0, cxRightWidth: 0, cyTopHeight: 1, cyBottomHeight: 0 });
         let _ = SetWindowPos(h, None, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER);
         cor.fundo(|c| c.manda(Msg::Pc(Box::new(pc::Pc::ler()))));
@@ -144,6 +148,14 @@ extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                 return LRESULT(if !liga && y < q.top + (38.0 * e) as i32 && x < q.right - (138.0 * e) as i32 { HTCAPTION } else { HTCLIENT } as isize);
             }
             WM_ERASEBKGND => return LRESULT(1),
+            WM_DROPFILES => {
+                use windows::Win32::UI::Shell::*;
+                let d = HDROP(wp.0 as *mut _);
+                let l: Vec<String> = (0..DragQueryFileW(d, u32::MAX, None).min(400)).map(|k| { let mut b = vec![0u16; DragQueryFileW(d, k, None) as usize + 1]; let n = DragQueryFileW(d, k, Some(&mut b)) as usize; String::from_utf16_lossy(&b[..n]) }).filter(|s| !s.is_empty()).collect();
+                DragFinish(d);
+                if let Some(j) = j() { j.app.soltaram(l); sujo(); }
+                return LRESULT(0);
+            }
             WM_GETMINMAXINFO => { let p = &mut *(lp.0 as *mut MINMAXINFO); p.ptMinTrackSize = POINT { x: (900.0 * e) as i32, y: (560.0 * e) as i32 }; return LRESULT(0); }
             WM_DPICHANGED => { let q = &*(lp.0 as *const RECT); let _ = SetWindowPos(h, None, q.left, q.top, q.right - q.left, q.bottom - q.top, SWP_NOZORDER | SWP_NOACTIVATE); return LRESULT(0); }
             WM_SIZE => { sujo(); return LRESULT(0); }

@@ -88,6 +88,14 @@ pub struct Ui {
 static INTER: [&[u8]; 4] = [include_bytes!("../res/Inter-Regular.otf"), include_bytes!("../res/Inter-Medium.otf"), include_bytes!("../res/Inter-SemiBold.otf"), include_bytes!("../res/Inter-Bold.otf")];
 static ICONES: &[u8] = include_bytes!("../res/icones.ttf");
 
+/// O maior desenho do arquivo: um .ico traz varios tamanhos.
+fn quadro(d: &IWICBitmapDecoder) -> windows::core::Result<IWICBitmapFrameDecode> {
+    unsafe {
+        let n = if d.GetContainerFormat().is_ok_and(|g| g == GUID_ContainerFormatIco) { d.GetFrameCount().unwrap_or(1) } else { 1 };
+        let larg = |k: u32| d.GetFrame(k).and_then(|f| { let (mut w, mut h) = (0, 0); f.GetSize(&mut w, &mut h)?; Ok(w) }).unwrap_or(0);
+        d.GetFrame(if n > 1 { (0..n).max_by_key(|k| larg(*k)).unwrap_or(0) } else { 0 })
+    }
+}
 impl Ui {
     pub fn novo() -> Result<Ui> { if let Some(u) = crate::espera::tirar_ui() { return Ok(u); } Ui::do_zero() }
     /// Desenha uma coisinha escondida: o Windows ja deixa carregadas as fontes e a parte da placa de video.
@@ -369,7 +377,7 @@ impl Ui {
         unsafe {
             let d = match arq { Some(a) => self.wic.CreateDecoderFromFilename(&HSTRING::from(a), None, GENERIC_READ, WICDecodeMetadataCacheOnDemand).ok()?, None => { let s = self.wic.CreateStream().ok()?; s.InitializeFromMemory(mem).ok()?; self.wic.CreateDecoderFromStream(&s, std::ptr::null(), WICDecodeMetadataCacheOnLoad).ok()? } };
             let c = self.wic.CreateFormatConverter().ok()?;
-            c.Initialize(&d.GetFrame(0).ok()?, &GUID_WICPixelFormat32bppBGRA, WICBitmapDitherTypeNone, None, 0.0, WICBitmapPaletteTypeCustom).ok()?;
+            c.Initialize(&quadro(&d).ok()?, &GUID_WICPixelFormat32bppBGRA, WICBitmapDitherTypeNone, None, 0.0, WICBitmapPaletteTypeCustom).ok()?;
             let (mut w, mut h) = (0, 0);
             c.GetSize(&mut w, &mut h).ok()?;
             if w == 0 || h == 0 || w > 8000 || h > 8000 { return None; }
@@ -462,7 +470,7 @@ impl Ui {
     fn abrir(&self, arq: &str) -> Result<ID2D1Bitmap> {
         unsafe {
             let d = self.wic.CreateDecoderFromFilename(&HSTRING::from(arq), None, GENERIC_READ, WICDecodeMetadataCacheOnDemand)?;
-            let f = d.GetFrame(0)?;
+            let f = quadro(&d)?;
             if d.GetFrameCount().unwrap_or(1) > 1 { if let Some(b) = self.animada(&d) { return Ok(b); } }
             let (mut w, mut h) = (0, 0);
             f.GetSize(&mut w, &mut h)?;
@@ -518,7 +526,38 @@ impl Ui {
         if let Some(l) = self.arranjo(s, tam, peso, Al::E, 4000.0, 40.0, false) { unsafe { let _ = l.GetMetrics(&mut m); } }
         m.widthIncludingTrailingWhitespace.ceil()
     }
+    /// Ja da para criar imagem aqui?
+    pub fn pronta(&self) -> bool { self.rt.is_some() }
+    /// Forma fechada com os cantos arredondados.
+    pub fn redondo(&self, p: &[(f32, f32)], raio: f32) -> Option<ID2D1PathGeometry> {
+        let n = p.len();
+        let v = |x: (f32, f32)| windows_numerics::Vector2 { X: x.0, Y: x.1 };
+        let vai = |a: (f32, f32), b: (f32, f32)| { let (dx, dy) = (b.0 - a.0, b.1 - a.1); let l = (dx * dx + dy * dy).sqrt().max(0.001); let k = raio.min(l * 0.45) / l; (a.0 + dx * k, a.1 + dy * k) };
+        self.forma(|s| unsafe {
+            for k in 0..n {
+                let (a, c, b) = (p[(k + n - 1) % n], p[k], p[(k + 1) % n]);
+                let (i, f) = (vai(c, a), vai(c, b));
+                if k == 0 { s.BeginFigure(v(i), D2D1_FIGURE_BEGIN_FILLED); } else { s.AddLine(v(i)); }
+                let m = |q: (f32, f32)| (q.0 + (c.0 - q.0) * 0.62, q.1 + (c.1 - q.1) * 0.62);
+                s.AddBezier(&D2D1_BEZIER_SEGMENT { point1: v(m(i)), point2: v(m(f)), point3: v(f) });
+            }
+            s.EndFigure(D2D1_FIGURE_END_CLOSED);
+        })
+    }
+    /// Tocar, pausar, proxima e anterior: desenho nosso, com cantos macios, em qualquer tamanho.
+    fn toque(&self, x: f32, y: f32, t: f32, i: char, c: Cor) -> bool {
+        let tri = |x0: f32, x1: f32, h: f32, z: f32| if let Some(g) = self.redondo(&[(x + x0 * t, y - h * t), (x + x1 * t, y), (x + x0 * t, y + h * t)], z * t) { self.encher(&g, c); };
+        match i {
+            crate::ic::PLAY => tri(-0.30, 0.50, 0.45, 0.17),
+            crate::ic::PAUSE => for d in [-0.225, 0.225] { self.ret(R { x: x + (d - 0.125) * t, y: y - 0.39 * t, w: 0.25 * t, h: 0.78 * t }, 0.085 * t, c); },
+            crate::ic::AVANCA => { tri(-0.56, 0.05, 0.35, 0.12); tri(-0.02, 0.59, 0.35, 0.12); }
+            crate::ic::VOLTA => { tri(0.56, -0.05, 0.35, 0.12); tri(0.02, -0.59, 0.35, 0.12); }
+            _ => return false,
+        }
+        true
+    }
     pub fn ico(&mut self, x: f32, y: f32, tam: f32, i: char, c: Cor) {
+        if self.toque(x, y, tam, i, c) { return; }
         let f = self.formato(tam, 400, Al::C, true);
         let mut b = [0u16; 2];
         let s: &[u16] = i.encode_utf16(&mut b);
@@ -526,6 +565,7 @@ impl Ui {
     }
     /// No ponto exato, sem o arredondamento do texto: para icone dentro de circulo.
     pub fn ico_c(&mut self, x: f32, y: f32, tam: f32, i: char, c: Cor) {
+        if self.toque(x, y, tam, i, c) { return; }
         let f = self.formato(tam, 400, Al::C, true);
         let mut b = [0u16; 2];
         let s: &[u16] = i.encode_utf16(&mut b);

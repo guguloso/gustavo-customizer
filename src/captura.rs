@@ -138,7 +138,7 @@ fn desenhar_nota(u: &mut Ui, n: &Nota, f: &Foto, d: (f32, f32), g: f32) {
 // a tela congelada ---------------------------------------------------
 #[derive(PartialEq, Clone, Copy)]
 enum Modo { Area, Cor, Gravar }
-struct Cap { ui: Ui, f: Foto, b: Option<ID2D1Bitmap>, modo: Modo, js: Vec<RECT>, sel: Option<R>, ini: Option<(f32, f32)>, andou: bool, pronta: bool, ferr: Option<usize>, cor: u32, notas: Vec<Nota>, nota: Option<Nota>, e: f32, fim: Option<Fim>, direto: bool, mexe: Option<(f32, f32)>, mon: Vec<RECT> }
+struct Cap { ui: Ui, f: Foto, b: Option<ID2D1Bitmap>, modo: Modo, js: Vec<RECT>, sel: Option<R>, ini: Option<(f32, f32)>, andou: bool, pronta: bool, ferr: Option<usize>, cor: u32, notas: Vec<Nota>, nota: Option<Nota>, e: f32, fim: Option<Fim>, direto: bool, mexe: Option<(f32, f32, f32, f32)>, alca: Option<(i32, i32, R)>, mon: Vec<RECT> }
 #[derive(Clone)]
 enum Fim { Copiar, Salvar, Cor(String), Gravar([i32; 4]) }
 static mut C: Option<Cap> = None;
@@ -179,9 +179,10 @@ pub fn abrir(modo: &str) {
         let Ok(mut ui) = Ui::novo() else { return };
         ui.mouse = ((p.x - vx) as f32, (p.y - vy) as f32);
         let mon = regras::telas().into_iter().map(|q| RECT { left: q.left - vx, top: q.top - vy, right: q.right - vx, bottom: q.bottom - vy }).collect();
-        C = Some(Cap { ui, f, b: None, modo, js, sel: None, ini: None, andou: false, pronta: false, ferr: None, cor: CORES[0], notas: vec![], nota: None, e, fim: None, direto: cf["print_direto"] == true, mexe: None, mon });
+        C = Some(Cap { ui, f, b: None, modo, js, sel: None, ini: None, andou: false, pronta: false, ferr: None, cor: CORES[0], notas: vec![], nota: None, e, fim: None, direto: cf["print_direto"] == true, mexe: None, alca: None, mon });
         c().unwrap().pintar(h);
         let _ = ShowWindow(h, SW_SHOW);
+        SetTimer(Some(h), 7, 60, None); // continua por cima de tudo, inclusive de barra e aviso que aparecam depois
         let _ = SetForegroundWindow(h);
         crate::espera::mostrou("print");
         let _ = SetFocus(Some(h));
@@ -243,7 +244,7 @@ impl Cap {
                     u.ret(r(0.0, 0.0, w, q.y), 0.0, s); u.ret(r(0.0, q.y + q.h, w, a - q.y - q.h), 0.0, s); u.ret(r(0.0, q.y, q.x, q.h), 0.0, s); u.ret(r(q.x + q.w, q.y, w - q.x - q.w, q.h), 0.0, s);
                     u.borda(q.dentro(-1.5 * e), 0.0, Cor(if self.sel.is_some() { 0xfffffe } else { ac }, 0.95), 1.5 * e);
                     if self.sel.is_some() {
-                        for (x, y) in [(q.x, q.y), (q.x + q.w, q.y), (q.x, q.y + q.h), (q.x + q.w, q.y + q.h)] { u.bola(x, y, 4.5 * e, Cor(0xfffffe, 1.0)); u.bola(x, y, 3.0 * e, Cor(ac, 1.0)); }
+                        for (x, y) in [(q.x, q.y), (q.x + q.w, q.y), (q.x, q.y + q.h), (q.x + q.w, q.y + q.h), (q.x + q.w / 2.0, q.y), (q.x + q.w / 2.0, q.y + q.h), (q.x, q.y + q.h / 2.0), (q.x + q.w, q.y + q.h / 2.0)] { u.bola(x, y, 4.5 * e, Cor(0xfffffe, 1.0)); u.bola(x, y, 3.0 * e, Cor(ac, 1.0)); }
                         let t = format!("{:.0} × {:.0}", q.w, q.h);
                         let l = u.larg(&t, 12.0 * e, 600) + 18.0 * e;
                         let y = if q.y > 34.0 * e { q.y - 30.0 * e } else { q.y + 8.0 * e };
@@ -324,6 +325,15 @@ impl Cap {
             _ => {}
         }
     }
+    /// O canto ou o lado da selecao que esta debaixo do mouse.
+    fn pega(&self, p: (f32, f32)) -> Option<(i32, i32, R)> {
+        let q = self.sel.filter(|_| self.pronta && self.modo == Modo::Area)?;
+        let t = 9.0 * self.e;
+        if !q.dentro(-t).tem(p) { return None; }
+        let d = |v: f32, a: f32, l: f32| { let i = t.min(l / 3.0); if v < a + i { -1 } else if v > a + l - i { 1 } else { 0 } };
+        let (dx, dy) = (d(p.0, q.x, q.w), d(p.1, q.y, q.h));
+        (dx != 0 || dy != 0).then_some((dx, dy, q))
+    }
     fn na_barra(&self) -> bool { self.pronta && self.ui.mao }
     fn escolheu(&mut self, h: HWND) {
         if self.modo == Modo::Gravar { if let Some(q) = self.sel { let v = [q.x as i32 + self.f.x, q.y as i32 + self.f.y, q.w as i32, q.h as i32]; self.acabar(h, Some(Fim::Gravar(v))); } }
@@ -336,6 +346,7 @@ extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
         let pt = ((lp.0 & 0xffff) as i16 as f32, (lp.0 >> 16 & 0xffff) as i16 as f32);
         let sujo = || { let _ = InvalidateRect(Some(h), None, false); };
         match m {
+            WM_TIMER if wp.0 == 7 => { let _ = SetWindowPos(h, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); return LRESULT(0); }
             WM_ERASEBKGND => return LRESULT(1),
             WM_PAINT => { let mut p = PAINTSTRUCT::default(); BeginPaint(h, &mut p); j.pintar(h); let _ = EndPaint(h, &p); if j.ui.animando && j.fim.is_none() { sujo(); } }
             WM_MOUSEMOVE => {
@@ -345,7 +356,21 @@ extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                         Some(Nota::Lapis(p, _)) => p.push(pt),
                         Some(Nota::Seta(_, b, _)) => *b = pt,
                         Some(Nota::Caixa(q, _) | Nota::Borrao(q)) => *q = entre(a, pt),
-                        None => if let (Some(d), Some(q)) = (j.mexe, j.sel.as_mut()) { q.x = (pt.0 - d.0).clamp(0.0, j.f.w as f32 - q.w); q.y = (pt.1 - d.1).clamp(0.0, j.f.h as f32 - q.h); } else {
+                        None => if let Some((dx, dy, q0)) = j.alca { // puxando um canto ou um lado
+                            let (w, a) = (j.f.w as f32, j.f.h as f32);
+                            let p = (pt.0.clamp(0.0, w), pt.1.clamp(0.0, a));
+                            let (mut x, mut y) = ((q0.x, q0.x + q0.w), (q0.y, q0.y + q0.h));
+                            match dx { -1 => x.0 = p.0, 1 => x.1 = p.0, _ => {} }
+                            match dy { -1 => y.0 = p.1, 1 => y.1 = p.1, _ => {} }
+                            let mut q = entre((x.0, y.0), (x.1, y.1));
+                            (q.w, q.h) = (q.w.max(4.0), q.h.max(4.0));
+                            j.sel = Some(q);
+                        } else if let Some(d) = j.mexe { // passou da borda da tela: o quadro encolhe, e cresce de novo se voltar
+                            let (w, a) = (j.f.w as f32, j.f.h as f32);
+                            let (x, y) = (pt.0 - d.0, pt.1 - d.1);
+                            let (x0, y0) = (x.clamp(0.0, w - 4.0), y.clamp(0.0, a - 4.0));
+                            j.sel = Some(r(x0, y0, ((x + d.2).min(w) - x0).max(4.0), ((y + d.3).min(a) - y0).max(4.0)));
+                        } else {
                             if (pt.0 - a.0).abs() + (pt.1 - a.1).abs() > 5.0 { j.andou = true; }
                             if j.andou { let mut q = entre(a, pt); if GetKeyState(VK_SHIFT.0 as i32) < 0 { let l = q.w.max(q.h); q = r(if pt.0 < a.0 { a.0 - l } else { a.0 }, if pt.1 < a.1 { a.1 - l } else { a.1 }, l, l); } j.sel = Some(q); }
                         }
@@ -367,10 +392,12 @@ extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                 j.ini = Some(pt);
                 j.andou = false;
                 j.mexe = None;
+                j.alca = j.pega(pt);
+                if j.alca.is_some() { sujo(); return LRESULT(0); }
                 if j.pronta {
                     let dentro = j.sel.is_some_and(|q| q.tem(pt));
                     j.nota = match j.ferr { Some(0) => Some(Nota::Lapis(vec![pt], j.cor)), Some(1) => Some(Nota::Seta(pt, pt, j.cor)), Some(2) => Some(Nota::Caixa(entre(pt, pt), j.cor)), Some(3) => Some(Nota::Borrao(entre(pt, pt))), _ => None };
-                    if j.nota.is_none() { if dentro { j.mexe = j.sel.map(|q| (pt.0 - q.x, pt.1 - q.y)); } else { j.pronta = false; j.sel = None; j.notas.clear(); } }
+                    if j.nota.is_none() { if dentro { j.mexe = j.sel.map(|q| (pt.0 - q.x, pt.1 - q.y, q.w, q.h)); } else { j.pronta = false; j.sel = None; j.notas.clear(); } }
                 }
                 sujo();
             }
@@ -380,6 +407,7 @@ extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                 let _ = ReleaseCapture();
                 if j.ini.take().is_some() {
                     if let Some(n) = j.nota.take() { let vale = match &n { Nota::Lapis(p, _) => p.len() > 1, Nota::Seta(a, b, _) => (a.0 - b.0).abs() + (a.1 - b.1).abs() > 6.0, Nota::Caixa(q, _) | Nota::Borrao(q) => q.w > 4.0 && q.h > 4.0 }; if vale { j.notas.push(n); } }
+                    else if j.alca.take().is_some() {}
                     else if j.mexe.take().is_none() && !j.pronta {
                         if !j.andou { j.sel = j.em_baixo().or(Some(j.monitor(pt))); } // um clique so: a janela embaixo do mouse
                         if j.sel.is_some_and(|q| q.w >= 3.0 && q.h >= 3.0) { j.escolheu(h); if j.fim.is_some() { return LRESULT(0); } } else { j.sel = None; }
@@ -396,12 +424,20 @@ extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                     (VK_RETURN, _) | (VK_C, true) if j.sel.is_some() && j.modo == Modo::Area => j.acabar(h, Some(Fim::Copiar)),
                     (VK_RETURN, _) if j.modo == Modo::Gravar => { j.sel = Some(j.monitor(j.ui.mouse)); j.escolheu(h); }
                     (VK_S, true) if j.sel.is_some() && j.modo == Modo::Area => j.acabar(h, Some(Fim::Salvar)),
+                    // setas movem de ponto em ponto; com Shift mudam o tamanho
+                    (k @ (VK_LEFT | VK_RIGHT | VK_UP | VK_DOWN), _) if j.pronta => {
+                        let n = if ctrl { 10.0 } else { 1.0 };
+                        let (dx, dy) = match k { VK_LEFT => (-n, 0.0), VK_RIGHT => (n, 0.0), VK_UP => (0.0, -n), _ => (0.0, n) };
+                        let (w, a, muda) = (j.f.w as f32, j.f.h as f32, GetKeyState(VK_SHIFT.0 as i32) < 0);
+                        if let Some(q) = &mut j.sel { if muda { q.w = (q.w + dx).clamp(4.0, w - q.x); q.h = (q.h + dy).clamp(4.0, a - q.y); } else { q.x = (q.x + dx).clamp(0.0, w - q.w); q.y = (q.y + dy).clamp(0.0, a - q.h); } }
+                        sujo();
+                    }
                     (VK_Z, true) => { j.notas.pop(); sujo(); }
                     (VK_A, true) => { j.sel = Some(j.monitor(j.ui.mouse)); if j.modo == Modo::Area { j.pronta = true; } sujo(); }
                     _ => {}
                 }
             }
-            WM_SETCURSOR => { SetCursor(LoadCursorW(None, if j.na_barra() { IDC_HAND } else if j.pronta && j.ferr.is_none() && j.sel.is_some_and(|q| q.tem(j.ui.mouse)) { IDC_SIZEALL } else { IDC_CROSS }).ok()); return LRESULT(1); }
+            WM_SETCURSOR => { SetCursor(LoadCursorW(None, if j.na_barra() { IDC_HAND } else if let Some((dx, dy, _)) = j.alca.or_else(|| j.pega(j.ui.mouse)) { match (dx, dy) { (0, _) => IDC_SIZENS, (_, 0) => IDC_SIZEWE, (a, b) if a == b => IDC_SIZENWSE, _ => IDC_SIZENESW } } else if j.pronta && j.ferr.is_none() && j.sel.is_some_and(|q| q.tem(j.ui.mouse)) { IDC_SIZEALL } else { IDC_CROSS }).ok()); return LRESULT(1); }
             WM_DESTROY => PostQuitMessage(0),
             _ => return DefWindowProcW(h, m, wp, lp),
         }

@@ -220,6 +220,8 @@ pub fn tela_cheia() -> bool {
 }
 /// Painel de outro programa colado no alto da tela (o da AMD, o da NVIDIA, o do Discord): a barra taparia o topo dele.
 /// O nosso painel de captura esta aberto?
+/// A tela de print, se esta na frente. As barras nao podem passar por cima dela.
+pub fn print_aberto() -> Option<HWND> { unsafe { FindWindowW(w!("VisualCleanPrint"), None).ok().filter(|h| !h.is_invalid() && visivel(*h)) } }
 pub fn captura_aberta() -> bool { unsafe { FindWindowW(w!("VisualCleanCasca"), w!("PainelCaptura")).is_ok_and(|h| !h.is_invalid() && visivel(h)) } }
 pub fn painel_no_alto() -> bool {
     if captura_aberta() { return true; }

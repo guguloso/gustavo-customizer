@@ -354,5 +354,25 @@ pub fn parar() {
     win::efeitos(false);
     win::explorador_limpo(false);
 }
+/// Uma janela que ficou transparente alem do tempo de qualquer animacao volta a aparecer. Sem isto ela existe, mas ninguem ve.
+pub fn resgatar() {
+    static VISTAS: Mutex<Vec<(isize, Instant)>> = Mutex::new(vec![]);
+    let presas: Vec<isize> = win::janelas().into_iter().filter(|j| !win::minimizada(hw(j.h)) && win::camada(hw(j.h)) == Some(1)).map(|j| j.h).collect();
+    let mut v = VISTAS.lock().unwrap();
+    v.retain(|x| presas.contains(&x.0));
+    for h in presas {
+        let Some(x) = v.iter().find(|x| x.0 == h) else { v.push((h, Instant::now())); continue };
+        if x.1.elapsed().as_millis() < 2500 { continue; }
+        let j = hw(h);
+        let e = win::exe(j);
+        let a = aj();
+        let t = a.transp && win::pode_transparente(j, &e);
+        std::thread::spawn(move || win::alfa(hw(h), if t { 2.55 * a.forca as f32 } else { 255.0 }, t)); // se o programa estiver preso, nao prende a barra
+        { let mut e = E.lock().unwrap(); e.nascendo.remove(&h); e.voltando.remove(&h); e.fora.remove(&h); }
+        crate::casca::log(&format!("janela presa invisivel, voltou: {}", win::base(&e)));
+    }
+}
+/// Quantas janelas estao no meio da animacao de abrir.
+pub fn nascendo() -> usize { E.lock().unwrap().nascendo.len() }
 pub fn esquecer() { E.lock().unwrap().fotos.clear(); }
 #[allow(dead_code)] type _B = BOOL;

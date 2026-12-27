@@ -16,32 +16,54 @@ fn fora(f: &Folha, nasceu: Instant) -> bool {
     let p = cursor();
     e || m && !(p.0 >= f.x && p.0 < f.x + f.w && p.1 >= f.y && p.1 < f.y + f.a)
 }
-pub struct Painel { pub f: Folha, pub tipo: u8, x: i32, y: i32, ab: Fis, saindo: bool, pend: Option<&'static str>, tq: Toque, ap: Option<&'static str>, nasceu: Instant, tela: RECT, preso: Option<usize>, tocou: Instant, fundo: Option<win::Foto>, bf: Option<windows::Win32::Graphics::Direct2D::ID2D1Bitmap>, viu: bool }
+pub struct Painel { pub f: Folha, pub tipo: u8, x: i32, y: i32, cima: bool, ab: Fis, saindo: bool, pend: Option<&'static str>, tq: Toque, ap: Option<&'static str>, nasceu: Instant, tela: RECT, preso: Option<usize>, tocou: Instant, fundo: Option<win::Foto>, bf: Option<windows::Win32::Graphics::Direct2D::ID2D1Bitmap>, viu: bool, pronto: bool, area: Option<RECT>, cru: Option<win::Foto> }
 impl Painel {
-    pub fn novo(tipo: u8, x: i32, y: i32, tela: RECT) -> Painel { let mut f = Folha::nova("Painel", false); f.op = 0.0; f.vis = true; for v in [1, 2, 4, 0x1b] { unsafe { GetAsyncKeyState(v); } } if tipo == 1 { crate::central::olhar(); } let mut ab = Fis::nova(0.0, 520.0, 40.0); ab.alvo = 1.0; Painel { f, tipo, x, y, ab, saindo: false, pend: None, tq: Toque::novo(0.93), ap: None, nasceu: Instant::now(), tela, preso: None, tocou: Instant::now(), fundo: None, bf: None, viu: false } }
+    pub fn novo(tipo: u8, x: i32, y: i32, cima: bool, tela: RECT) -> Painel { let mut f = Folha::nova("Painel", false); f.op = 0.0; f.vis = true; for v in [1, 2, 4, 0x1b] { unsafe { GetAsyncKeyState(v); } } if tipo == 1 { crate::central::olhar(); } let mut ab = Fis::nova(0.0, 520.0, 40.0); ab.alvo = 1.0; Painel { f, tipo, x, y, cima, ab, saindo: false, pend: None, tq: Toque::novo(0.93), ap: None, nasceu: Instant::now(), tela, preso: None, tocou: Instant::now(), fundo: None, bf: None, viu: false, pronto: false, area: None, cru: None } }
     pub fn fechar(&mut self) { if !self.saindo { self.saindo = true; self.ab.alvo = 0.0; self.f.suja = true; } }
 }
 pub fn quadro(c: &mut Casca) -> bool {
     let a = menu_quadro(c);
     let Some(p) = &mut c.painel else { return a };
     if fora(&p.f, p.nasceu) { p.fechar(); }
+    let vidrado = [1, crate::mini::PLAYER, crate::mini::CALENDARIO].contains(&p.tipo);
+    if vidrado {
+        if let Some(n) = crate::vivo::nova(2) { p.cru = Some(n.f); p.f.suja = true; }
+        if p.tipo != crate::mini::CALENDARIO && p.f.parada_ms() > 200 { p.f.suja = true; } // o tempo da musica anda
+        if let (Some(q), true) = (p.area, crate::jeitos::lente(&c.cfg)) { crate::vivo::querer(2, Some(crate::vivo::Pedido { q, raio: (c.cfg.n("central_borrao", 16) as f32 * p.f.esc()) as i32, deita: None, fora: vec![p.f.h.0 as isize], ms: 40 })); }
+    }
     if !p.f.suja { return a; }
     let dt = p.f.dt();
     let mut vivo = p.ab.passo(dt, 0.004) | p.tq.f.passo(dt, 0.002);
     if p.saindo && p.ab.v < 0.04 { let (t, n) = (p.tipo, p.pend); c.painel = None; c.painel_fechou(t); if let Some(n) = n { if t == 1 { crate::central::depois(c, n); } else { c.fazer(n); } } return true; }
+    let car = crate::cartoes::em_uso(&c.cfg);
     let n = c.apps.len().min(7);
     let bj = if p.tipo == 3 { crate::bandeja::lista() } else { vec![] };
-    let (w, h) = if p.tipo == 3 { crate::bandeja::tamanho(bj.len()) } else if p.tipo == 1 { crate::central::TAM } else { (340.0, 166.0 + n.max(1) as f32 * 40.0) };
+    let (w, h) = if p.tipo == 3 { crate::bandeja::tamanho(bj.len()) } else if p.tipo >= crate::mini::PLAYER { crate::mini::tamanho(p.tipo) } else if p.tipo == 1 { if car { crate::cartoes::medir(&c.cfg) } else { crate::central::TAM } } else { (340.0, 166.0 + n.max(1) as f32 * 40.0) };
     let e = p.f.esc();
     let (pw, ph) = ((w * e) as i32, (h * e) as i32);
     let x = (p.x - pw / 2).clamp(p.tela.left + 2, p.tela.right - pw - 2); // nasce embaixo do icone clicado
-    p.f.por(x, p.y + 2 - ((1.0 - p.ab.v) * 10.0 * e) as i32, pw, ph);
+    let y0 = if p.cima { (p.y - ph + (6.0 * e) as i32).max(p.tela.top + 4) } else { p.y + 2 };
+    p.f.por(x, y0 + ((1.0 - p.ab.v) * if p.cima { 10.0 } else { -10.0 } * e) as i32, pw, ph);
     p.f.op = p.ab.v.clamp(0.0, 1.0);
-    if p.tipo == 1 && !p.viu { // vidro: o que esta atras, embacado, antes de o painel aparecer
+    if vidrado && !p.viu { // vidro: o que esta atras, embacado, antes de o painel aparecer
         p.viu = true;
         let b = (8.0 * e) as i32;
-        if c.cfg.b("vidro", true) && !solido() { p.fundo = win::foto(RECT { left: x + b, top: p.y + 2 + b, right: x + pw - b, bottom: p.y + 2 + ph - b }).map(|f| f.embacar(12)); }
+        if (c.cfg.b("vidro", true) || crate::jeitos::lente(&c.cfg)) && !solido() {
+            let q = RECT { left: x + b, top: y0 + b, right: x + pw - b, bottom: y0 + ph - b };
+            let f = win::foto(q);
+            p.pronto = crate::jeitos::lente(&c.cfg);
+            if p.pronto { p.area = Some(q); p.cru = f.map(|f| crate::lente::suave(&f, (c.cfg.n("central_borrao", 16) as f32 * e) as usize)); } else { p.fundo = f.map(|f| f.embacar(12)); }
+        }
     }
+    if let Some(f) = p.cru.take() {
+        let es = estilo();
+        let cor = es.painel.unwrap_or(if claro() { 0xf2f2f6 } else { 0x16161a });
+        let v = crate::lente::Vidro { tinta: (cor, cor, c.cfg.g("central_opac").and_then(|v| v.as_f64()).map_or(if claro() { 0.88 } else { 0.55 }, |v| v as f32)), lente: c.cfg.n("vidro_lente", 100) as f32 / 100.0 * 1.2, brilho: if claro() { 1.2 } else { 0.9 }, esc: e, sombra: 0.0 };
+        let px = crate::lente::cartao(&f, (0, 0), f.w as usize, f.h as usize, 0.0, 26.0 * e, &v);
+        p.fundo = Some(win::Foto { px: px.into(), w: f.w, h: f.h });
+        p.bf = None;
+    }
+    let eq = { let n = c.cfg.s("eq_nome", "normal"); crate::reforco::ESTILOS.iter().find(|x| x.0 == n).map_or("Meu EQ", |x| x.1) };
     let quieto = c.cfg.b("perturbe", false);
     let mut bf = p.bf.take();
     let fundo = p.fundo.as_ref();
@@ -50,10 +72,13 @@ pub fn quadro(c: &mut Casca) -> bool {
     let mut linhas: Vec<(String, String, i32)> = vec![];
     if tipo == 2 { for (e, v) in c.apps.iter().take(7) { let n = win::nome_app(e); linhas.push((c.tiles.icone(&mut c.ui, &c.cfg, e, &n, "", Some("iOS")).to_string_lossy().into(), n, *v)); } }
     let (mu, tinta) = (c.ilha.tocando(), c.ilha.cor());
+    let pronto = p.pronto;
     p.f.pintar(&mut c.ui, dt, |u, w, h| {
-        if tipo == 1 {
-            if bf.is_none() { bf = fundo.and_then(|f| u.de_pontos(&f.px, f.w, f.h)); }
-            return crate::central::pintar(u, &crate::central::Tela { mu, quieto, ap, k, fundo: bf.as_ref(), tinta }, w, h);
+        if vidrado {
+            if bf.is_none() { bf = fundo.and_then(|f| if pronto { u.pronto(&f.px, f.w as u32, f.h as u32) } else { u.de_pontos(&f.px, f.w, f.h) }); }
+            let t = crate::central::Tela { mu, quieto, ap, k, fundo: bf.as_ref(), tinta, pronto };
+            if tipo != 1 { return crate::mini::pintar(u, tipo, &t, eq, w, h); }
+            return if car { crate::cartoes::pintar(u, &t, w, h) } else { crate::central::pintar(u, &t, w, h) };
         }
         let q = r(8.0, 8.0, w - 16.0, h - 16.0);
         sombra(u, q, 18.0, 8, 0.027);
@@ -82,6 +107,7 @@ pub fn quadro(c: &mut Casca) -> bool {
 fn regua(u: &Ui, q: R, v: i32) { let (w, y) = (q.w - 18.0, q.y + q.h / 2.0); let x = q.x + 9.0 + w * v as f32 / 100.0; u.ret(r(q.x + 9.0, y - 2.0, w, 4.0), 2.0, Cor(BR, 0.157)); u.ret(r(q.x + 9.0, y - 2.0, x - q.x - 9.0, 4.0), 2.0, Cor(acento(), 1.0)); u.bola(x, y + 0.8, 9.0, Cor(1, 0.17)); u.bola(x, y, 8.5, Cor(0xfffffe, 1.0)); }
 pub fn entrada(c: &mut Casca, e: Ent, p: (f32, f32)) {
     let napps = c.apps.len().min(7);
+    let car = crate::cartoes::em_uso(&c.cfg);
     let Some(q) = &mut c.painel else { return };
     if q.saindo { return; }
     if q.tipo == 3 {
@@ -94,12 +120,26 @@ pub fn entrada(c: &mut Casca, e: Ent, p: (f32, f32)) {
         }
         return;
     }
-    if q.tipo == 1 {
-        let n = crate::central::sob(p);
+    if q.tipo >= crate::mini::PLAYER {
+        let n = crate::mini::sob(q.tipo, p);
         match e {
-            Ent::Baixa(Bt::E) => { q.ap = n; if n == Some("vol") { crate::central::por_volume(p); } else if n.is_some() { q.tq.apertar(); } }
-            Ent::Move if q.ap == Some("vol") => crate::central::por_volume(p),
-            Ent::Roda(d) => if n == Some("brilho") { crate::central::mudar_brilho((d * 5.0) as i32); } else { let v = (mon::VOL.load(Relaxed) + (d * 4.0) as i32).clamp(0, 100); mon::som(Som::Por(v)); },
+            Ent::Baixa(Bt::E) => { q.ap = n; if matches!(n, Some("pos" | "vol")) { crate::mini::puxar(n.unwrap(), p); } else if n.is_some() { q.tq.apertar(); } }
+            Ent::Move if matches!(q.ap, Some("pos" | "vol")) => crate::mini::puxar(q.ap.unwrap(), p),
+            Ent::Roda(d) if q.tipo == crate::mini::PLAYER => { let v = (mon::VOL.load(Relaxed) + (d * 4.0) as i32).clamp(0, 100); mon::som(Som::Por(v)); }
+            Ent::Roda(d) => crate::mini::tocar(c, if d > 0.0 { "mes_ant" } else { "mes_prox" }),
+            Ent::Sobe(Bt::E) => { q.tq.soltar(); let a = q.ap.take(); if a == Some("pos") { crate::mini::soltar(c); } else if n.is_some() && n == a && a != Some("vol") { crate::mini::tocar(c, n.unwrap()); } }
+            _ => {}
+        }
+        if let Some(q) = &mut c.painel { q.f.suja = true; }
+        return;
+    }
+    if q.tipo == 1 {
+        let n = if car { crate::cartoes::sob(p) } else { crate::central::sob(p) };
+        let puxa = |n: &str, p| if car { crate::cartoes::puxar(n, p) } else { crate::central::por_volume(p) };
+        match e {
+            Ent::Baixa(Bt::E) => { q.ap = n; if matches!(n, Some("vol" | "bri")) { puxa(n.unwrap(), p); } else if n.is_some() { q.tq.apertar(); } }
+            Ent::Move if matches!(q.ap, Some("vol" | "bri")) => puxa(q.ap.unwrap(), p),
+            Ent::Roda(d) => if matches!(n, Some("brilho" | "bri")) { crate::central::mudar_brilho((d * 5.0) as i32); } else { let v = (mon::VOL.load(Relaxed) + (d * 4.0) as i32).clamp(0, 100); mon::som(Som::Por(v)); },
             Ent::Sobe(Bt::E) => {
                 q.tq.soltar();
                 let a = q.ap.take();

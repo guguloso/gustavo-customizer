@@ -10,6 +10,32 @@ use windows::Win32::UI::{Input::KeyboardAndMouse::*, Shell::*, WindowsAndMessagi
 
 /// Abre programa, pasta, arquivo ou site.
 pub fn abrir(a: &str, arg: &str) -> bool { unsafe { ShellExecuteW(None, w!("open"), &HSTRING::from(a), &HSTRING::from(arg), None, SW_SHOWNORMAL).0 as isize > 32 } }
+/// Abre uma pasta e confere se a janela apareceu mesmo. O Explorador e a barra do Windows sao o mesmo programa: quando ele trava, nada abre e ninguem avisa.
+pub fn explorador() {
+    std::thread::spawn(|| unsafe {
+        use windows::Win32::UI::WindowsAndMessaging::*;
+        let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED);
+        let quantas = || crate::win::janelas().iter().filter(|j| crate::win::base(&j.exe) == "explorer").count();
+        let antes = quantas();
+        let espera = |s: u64| { let t = std::time::Instant::now(); while t.elapsed().as_secs() < s { std::thread::sleep(std::time::Duration::from_millis(150)); if quantas() > antes { return true; } } false };
+        abrir("explorer.exe", "");
+        if espera(4) { return; }
+        let preso = FindWindowW(w!("Shell_TrayWnd"), None).map_or(true, |h| IsHungAppWindow(h).as_bool());
+        crate::casca::log(&format!("explorador: nao abriu em 4 s{}", if preso { ", e o Windows Explorer esta travado" } else { "" }));
+        if !preso { abrir("explorer.exe", "shell:MyComputerFolder"); if espera(4) { crate::casca::log("explorador: abriu na segunda tentativa"); return; } }
+        crate::casca::avisar(crate::casca::Ev::Explorador);
+    });
+}
+/// Fecha e abre o Explorador do Windows. As pastas abertas fecham.
+pub fn reiniciar_explorador() {
+    std::thread::spawn(|| {
+        use std::os::windows::process::CommandExt;
+        let _ = std::process::Command::new("taskkill").args(["/f", "/im", "explorer.exe"]).creation_flags(0x0800_0000).status();
+        std::thread::sleep(std::time::Duration::from_millis(700));
+        let _ = std::process::Command::new(format!("{}\\explorer.exe", std::env::var("WINDIR").unwrap_or("C:\\Windows".into()))).spawn();
+        crate::casca::log("explorador: reiniciado");
+    });
+}
 /// Abre a pasta com o arquivo ja escolhido.
 pub fn mostrar(p: &std::path::Path) { let _ = abrir("explorer.exe", &format!("/select,\"{}\"", p.display())); }
 pub fn abrir_adm(a: &str, arg: &str) -> bool { unsafe { ShellExecuteW(None, w!("runas"), &HSTRING::from(a), &HSTRING::from(arg), None, SW_SHOWNORMAL).0 as isize > 32 } }

@@ -29,10 +29,10 @@ impl Cfg {
             for (k, x) in mudas { if crate::visual::MAPA.iter().any(|m| m.1 == *k) { l.retain(|y| y != k); if !x.is_null() { l.push(json!(k)); } } }
             self.v.insert("visual_meu".into(), json!(l));
         }
-        let (a, t) = (dados().join("config.json"), dados().join("config.novo"));
-        if std::fs::write(&t, serde_json::to_string_pretty(&self.v).unwrap()).is_ok() { let _ = std::fs::rename(&t, &a); }
+        gravar(&self.v);
     }
 }
+pub fn gravar(v: &Map<String, Value>) -> bool { let (a, t) = (dados().join("config.json"), dados().join("config.novo")); std::fs::write(&t, serde_json::to_string_pretty(v).unwrap()).is_ok() && std::fs::rename(&t, &a).is_ok() }
 
 pub fn rodando() -> bool {
     use windows::Win32::{Foundation::CloseHandle, System::Threading::{OpenMutexW, SYNCHRONIZATION_SYNCHRONIZE}};

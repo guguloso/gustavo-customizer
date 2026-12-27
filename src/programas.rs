@@ -256,7 +256,7 @@ fn forma(c: &crate::barra::Cfg, w: f32, h: f32) -> Forma {
     let ico = c.n("prog_tam", 60).clamp(32, 96) as f32;
     let (vao, nomes) = (c.n("prog_vao", 100).clamp(70, 160) as f32 / 100.0, if c.b("prog_nomes", true) { 26.0 } else { 0.0 });
     let (cw, ch) = (ico + 74.0 * vao, ico + 36.0 * vao + nomes);
-    let topo = if c.b("mostra_barra", true) { crate::topo::alt() + crate::topo::folga() } else { 0.0 };
+    let topo = if c.b("mostra_barra", true) { crate::topo::alt() + crate::topo::folga() } else { 0.0 } + if c.b("mostra_dock", true) && c.s("dock_lado", "baixo") == "cima" && c.s("dock_esconder", "inteligente") != "sempre" { c.n("dock_tam", 44) as f32 + 26.0 + c.n("dock_baixo", 7) as f32 } else { 0.0 };
     let chao = if c.b("mostra_dock", true) && c.s("dock_lado", "baixo") == "baixo" && c.s("dock_esconder", "inteligente") != "sempre" { c.n("dock_tam", 44) as f32 + 26.0 + c.n("dock_baixo", 7) as f32 } else { 8.0 };
     let col = c.n("prog_colunas", 0) as usize;
     let lado = c.s("prog_passa", "lado") == "lado";
